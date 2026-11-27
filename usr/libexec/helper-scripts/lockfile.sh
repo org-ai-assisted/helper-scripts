@@ -32,7 +32,8 @@ true "${BASH_SOURCE[0]}: INFO: FLOCKER: ${FLOCKER-}"
 flocker_runtime_dir="${XDG_RUNTIME_DIR:-/run/user/${EUID}}"
 if ! [ -e "${flocker_runtime_dir}" ] && [ "${flocker_runtime_dir}" = '/run/user/0' ]; then
   ## Root should have this directory if it doesn't exist yet.
-  if ! mkdir --parents -- "${flocker_runtime_dir}"; then
+  # shellcheck disable=SC2174
+  if ! mkdir --parents --mode=0700 -- "${flocker_runtime_dir}"; then
     printf '%s\n' "$0: ERROR: Could not create flocker runtime dir at '${flocker_runtime_dir}'!"
     exit 1
   fi

@@ -539,6 +539,7 @@ string_bsh_tests() {
   run_test "safe_filename: rejects control char newline" validate_safe_filename 1 test_value $'hello\nworld'
   run_test "safe_filename: rejects leading dash" validate_safe_filename 1 test_value "-option"
   run_test "safe_filename: accepts colon" validate_safe_filename 0 test_value "test:test"
+  ## style-ok: R-030 -- intentionally not using printf '%s\n'.
   run_test "safe_filename: rejects overlong name" validate_safe_filename 1 test_value "$(printf 'a%.0s' {1..256})"
   run_test "safe_filename: rejects unicode" validate_safe_filename 1 test_value $'caf\xC3\xA9'
 
