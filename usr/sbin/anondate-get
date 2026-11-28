@@ -104,6 +104,34 @@ minimum_time_check() {
    output_cmd "INFO: time_result later than minimum-unixtime-show, ok."
 }
 
+cert_postdates_consensus() {
+   ## Partial replay defense. $1 = consensus valid-until (UTC, human-readable).
+   ## Returns 0 when a LIVE Tor certificate's not-before is LATER than the consensus
+   ## valid-until -- i.e. the consensus window closed before the current certificate
+   ## era, so the consensus is stale or REPLAYED and its middle range must NOT be
+   ## used. Returns 1 otherwise (no usable cert date, unparsable, or the cert does
+   ## not post-date the consensus). A live TLS link certificate cannot be replayed,
+   ## so its logged not-before exposes a replayed-old consensus from a partial-path
+   ## attacker. Honest fresh consensus: cert not-before is at or before now, which is
+   ## before valid-until, so never flagged (no false reject). On any uncertainty it
+   ## returns 1 (use the consensus) to avoid withholding a legitimate bootstrap time.
+   local consensus_valid_until cert_valid_after
+   local cert_valid_after_unixtime consensus_valid_until_unixtime
+   consensus_valid_until="$1"
+   if ! cert_valid_after="$(anondate --tor-cert-valid-after 2>/dev/null)" ; then
+      return 1
+   fi
+   if [ -z "${cert_valid_after}" ]; then
+      return 1
+   fi
+   cert_valid_after_unixtime="$(date --utc --date="${cert_valid_after}" "+%s" 2>/dev/null)" || return 1
+   consensus_valid_until_unixtime="$(date --utc --date="${consensus_valid_until}" "+%s" 2>/dev/null)" || return 1
+   if [ "${cert_valid_after_unixtime}" -gt "${consensus_valid_until_unixtime}" ]; then
+      return 0
+   fi
+   return 1
+}
+
 trap exit_handler EXIT
 
 who_ami="$(whoami)"
@@ -152,22 +180,18 @@ else
    output_cmd "WARNING: Tor bootstrap not done."
 fi
 
-## REMINDER: the cert-valid-after-vs-middle-range cross-check (the old TODO to
-## reject a stale consensus) is NOT implemented. The middle-range comes from an
-## authority-signed consensus: un-forgeable, but REPLAYABLE. An on-path attacker
-## (controlled dir-mirror / bridge, or broken dir TLS) can feed an OLD genuinely-
-## signed consensus; under a behind clock Tor accepts it and serves its stale
-## valid-after over the ControlPort. anondate-set is forward-only + minimum-time
-## floored, which BOUNDS but does not ELIMINATE this: a replay moves a behind clock
-## forward to -- and pins it at -- an attacker-chosen PAST time (valid-after +
-## 1h30), anywhere in (floor, now); not "toward real now". Tor's own ~4-week
-## consensus tolerance is the practical outer bound (older breaks Tor rather than
-## skewing it); sdwdate's authenticated onion-median time corrects it afterwards.
-## A blocking cross-check would be only PARTIAL defense (it catches a replay when
-## honest relays still present fresh, un-replayable TLS link certs) and keys on the
-## per-boot, itself-untrusted, log-parsed cert date, so it risks false rejects that
-## delay sdwdate. Accepted, documented bootstrap limitation
-## (whonix.org/wiki/Dev/TimeSync 7.3.14-7.3.15), not patched here.
+## REMINDER: a PARTIAL replay defense (cert_postdates_consensus, used below) guards
+## the consensus middle range. A signed consensus is un-forgeable but REPLAYABLE: an
+## on-path attacker (controlled dir-mirror / bridge, or broken dir TLS) can feed an
+## OLD genuinely-signed consensus, which Tor serves over the ControlPort under a
+## behind clock. anondate-set is forward-only + minimum-time floored, which BOUNDS
+## but does not ELIMINATE this (a replay pins a behind clock at an attacker-chosen
+## PAST time, within (floor, now); Tor's ~4-week tolerance is the outer bound,
+## sdwdate corrects afterwards). The cross-check rejects the middle range when a
+## LIVE Tor cert (un-replayable) post-dates the consensus, catching a partial-path
+## replay; it does NOT stop a full-path attacker that also presents a matching old
+## cert, and catches only a replay older than the freshest live cert not-before.
+## Documented limitation (whonix.org/wiki/Dev/TimeSync 7.3.14-7.3.15).
 
 output_cmd "INFO: Attempting to determine Tor consensus time middle range..."
 
@@ -219,11 +243,18 @@ if time_result="$(anondate --show-middle-range 2>/dev/null)" ; then
       output_cmd "WARNING: local system time is NOT within Tor consensus time valid time range. (${range_info})"
       if minimum_time_check "${time_result}" ; then
          output_cmd "INFO: minimum-time-check determined Tor consensus time middle range to be valid (B), ok."
-         output_cmd "INFO: Showing Tor consensus time middle range..."
-         output_cmd "INFO: Tor consensus time middle_range: '${time_result}'"
-         printf '%s\n' "${time_result}"
-         exit_code=0
-         exit 0
+         ## Partial replay defense (see the REMINDER above): if a live Tor
+         ## certificate post-dates this consensus, it is stale/replayed -- do not
+         ## use its middle range; flow through to the certificate lifetime path.
+         if cert_postdates_consensus "${valid_until}" ; then
+            output_cmd "WARNING: A live Tor certificate post-dates this consensus (valid-until: '${valid_until}'); it looks stale or replayed. Not using its middle range."
+         else
+            output_cmd "INFO: Showing Tor consensus time middle range..."
+            output_cmd "INFO: Tor consensus time middle_range: '${time_result}'"
+            printf '%s\n' "${time_result}"
+            exit_code=0
+            exit 0
+         fi
       else
          output_cmd "INFO: Tor consensus time middle_range: '${time_result}'"
          output_cmd "INFO: minimum-time-check determined Tor consensus time middle range to be obsolete (B), ok."
