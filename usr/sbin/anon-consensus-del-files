@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/bin/bash -e
 
 ## Copyright (C) 2012 - 2025 ENCRYPTED SUPPORT LLC <adrelanos@whonix.org>
 ## See the file COPYING for copying conditions.
@@ -11,20 +11,47 @@
 ## Deletes Tor consensus files.
 #### meta end
 
-set -o errexit
-set -o nounset
-set -o pipefail
-set -o errtrace
-shopt -s inherit_errexit
-shopt -s shift_verbose
-
-if ! [ "$(id -u)" = 0 ]; then
-   printf '%s\n' "$0: ERROR: This script must run as root/sudo! run:"
-   printf '%s\n' "sudo $0"
+## provides was_executed
+# shellcheck source=../libexec/helper-scripts/check_runtime.bsh
+source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/check_runtime.bsh || true
+if ! declare -F was_executed >/dev/null; then
+   printf '%s\n' "$0: ERROR: cannot source check_runtime.bsh!" >&2
    exit 1
 fi
 
-safe-rm --force -- /var/lib/tor/cached-certs
-safe-rm --force -- /var/lib/tor/cached-microdesc-consensus
-safe-rm --force -- /var/lib/tor/cached-microdescs
-safe-rm --force -- /var/lib/tor/cached-microdescs.new
+delete_consensus_files() {
+   ## Override point; unset resolves to the production path.
+   local tor_dir="${TOR_DIR:-/var/lib/tor}"
+
+   ## Both the verified AND the unverified microdesc consensus must go: anondate
+   ## --prefer-verified / --unverified-only reads unverified-microdesc-consensus,
+   ## so leaving it makes a "cold cache" reset not actually cold.
+   safe-rm --force -- "${tor_dir}/cached-certs"
+   safe-rm --force -- "${tor_dir}/cached-microdesc-consensus"
+   safe-rm --force -- "${tor_dir}/unverified-microdesc-consensus"
+   safe-rm --force -- "${tor_dir}/cached-microdescs"
+   safe-rm --force -- "${tor_dir}/cached-microdescs.new"
+}
+
+main() {
+   set -o errexit
+   set -o nounset
+   set -o pipefail
+   set -o errtrace
+   shopt -s inherit_errexit
+   shopt -s shift_verbose
+   export LC_ALL=C
+
+   if ! [ "$(id -u)" = 0 ]; then
+      printf '%s\n' "$0: ERROR: This script must run as root/sudo! run:"
+      printf '%s\n' "sudo $0"
+      exit 1
+   fi
+
+   delete_consensus_files
+}
+
+## Only auto-run when executed, not when sourced (unit tests source it).
+if was_executed "${BASH_SOURCE[0]}"; then
+   main "$@"
+fi
