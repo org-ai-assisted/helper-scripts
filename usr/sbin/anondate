@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/bin/bash -e
 
 ## Copyright (C) Amnesia <amnesia at boum dot org>
 ## Copyright (C) 2014 - 2025 ENCRYPTED SUPPORT LLC <adrelanos@whonix.org>
@@ -8,25 +8,19 @@
 # shellcheck disable=SC2154
 
 #set -x
-set -o errexit
-set -o nounset
-set -o pipefail
-set -o errtrace
-shopt -s inherit_errexit
-shopt -s shift_verbose
-export LC_ALL=C
 
+## provides was_executed
+# shellcheck source=../libexec/helper-scripts/check_runtime.bsh
+source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/check_runtime.bsh || true
+if ! declare -F was_executed >/dev/null; then
+   printf '%s\n' "$0: ERROR: cannot source check_runtime.bsh!" >&2
+   exit 1
+fi
 
 source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/strings.bsh
 
 variables() {
    default_if_empty TOR_RC "/etc/tor/torrc"
-
-   if test -r /run/tor/log ; then
-      default_if_empty TOR_LOG "cat /run/tor/log"
-   fi
-   ## Does not include certificate lifetime.
-   default_if_empty TOR_LOG "journalctl --boot --output cat --no-pager -u tor@default"
 
    default_if_empty TOR_DIR "/var/lib/tor"
    default_if_empty TOR_DESCRIPTORS "${TOR_DIR}/cached-microdescs"
@@ -47,8 +41,6 @@ parse_cmd_options() {
    show_valid_after_="false"
    show_valid_until_="false"
    show_middle_range_="false"
-   tor_cert_lifetime_valid_="false"
-   tor_cert_valid_after_="false"
    verified_only_="false"
    prefer_verified_="false"
    unverified_only_="false"
@@ -81,14 +73,6 @@ parse_cmd_options() {
             ;;
          --show-middle-range)
             show_middle_range_="true"
-            shift
-            ;;
-         --tor-cert-lifetime-valid)
-            tor_cert_lifetime_valid_="true"
-            shift
-            ;;
-         --tor-cert-valid-after)
-            tor_cert_valid_after_="true"
             shift
             ;;
          --verified-only)
@@ -162,14 +146,6 @@ parse_cmd_options() {
    fi
    if [ "${show_middle_range_}" = "true" ]; then
       show-middle-range
-      exit 0
-   fi
-   if [ "${tor_cert_lifetime_valid_}" = "true" ]; then
-      tor_cert_lifetime_valid
-      exit 0
-   fi
-   if [ "${tor_cert_valid_after_}" = "true" ]; then
-      tor_cert_valid_after
       exit 0
    fi
    if [ "${user_permission_}" = "true" ]; then
@@ -268,54 +244,6 @@ ${vendcons}"
    fi
 }
 
-tor_cert_lifetime_valid() {
-   ## REMINDER: TOR_LOG is per-boot (cat /run/tor/log or journalctl --boot) and is
-   ## NOT cleared when Tor starts, so a stale "Certificate not yet valid / already
-   ## expired" warning from before an intra-boot clock fix still matches here and
-   ## over-reports "cert invalid" for HONEST peers (their notBefore is at or before
-   ## now, so a stale-log match is a false positive -- harmless, since tor_cert_
-   ## valid_after then yields a past time and anondate-set is forward-only + floored).
-   ## REMINDER -- accepted residual, intentionally NOT guarded: Tor's "don't post-
-   ## date" rule (tor src/lib/tls/x509.c) governs only certs TOR generates, not a
-   ## cert a HOSTILE peer presents. An on-path (network MITM) attacker can present a
-   ## link cert with a far-FUTURE notBefore; Tor logs "certificate lifetime runs
-   ## from <future>" before rejecting it on identity-pinning, and this path would
-   ## then set the clock FORWARD to it (nothing caps a forward move; the
-   ## tor_certificate_lifetime_set stamp caps it to one jump per boot; the default
-   ## notice log surfaces it only on a directory-AUTHORITY dial, WARN). No upper
-   ## bound is added because such a MITM ALREADY has DoS power (it withholds the
-   ## consensus to reach this path), so the only marginal harm is a sticky wrong
-   ## clock persisting after the attack, which sdwdate / manual fix clears. anondate
-   ## is a best-effort pre-sdwdate guess (Whonix TimeSync 7.3.3/7.3.11), not an
-   ## integrity-guaranteed time source.
-
-   ## Example Tor log:
-   ## Sep 03 10:32:59.000 [warn] Certificate already expired. Either their clock is set wrong, or your clock is wrong.
-   ## Sep 03 10:32:59.000 [warn] (certificate lifetime runs from Aug 16 00:00:00 2014 GMT through Jul 29 23:59:59 2015 GMT. Your time is Sep 03 10:32:59 2015 UTC.)
-
-   ## Certificate not yet valid. Either their clock is set wrong, or your clock is wrong.
-   ## (certificate lifetime runs from Sep 13 00:00:00 2020 GMT through Sep 13 00:00:00 2021 GMT. Your time is Jan 05 14:31:46 2000 UTC.)
-
-   ## The log severity will be "warn" if bootstrapping with
-   ## authorities and "info" with bridges.
-
-   if ${TOR_LOG} | grep "Certificate \(not yet valid\|already expired\)\." >/dev/null ; then
-      exit 1
-   fi
-}
-
-tor_cert_valid_after() {
-   ## make certificate lifetime accessible through Tor's ControlPort
-   ## https://gitlab.torproject.org/tpo/core/tor/-/issues/16822
-
-   ## Only print the last = freshest match
-   ${TOR_LOG} | sed -n 's/^.*certificate lifetime runs from \(.*\) through.*$/\1/p' | tail -n 1
-
-   ## Example output:
-   ## Jun 16 00:00:00 2014 GMT
-   ## sudo: timestamp too far in the future: Jun 16 00:00:00 2014 GMT
-}
-
 user_permission() {
    stat -c "%U" "${consensus}"
 }
@@ -324,6 +252,21 @@ group_permission() {
    stat -c "%G" "${consensus}"
 }
 
-root_check
-variables
-parse_cmd_options "$@"
+main() {
+   set -o errexit
+   set -o nounset
+   set -o pipefail
+   set -o errtrace
+   shopt -s inherit_errexit
+   shopt -s shift_verbose
+   export LC_ALL=C
+
+   root_check
+   variables
+   parse_cmd_options "$@"
+}
+
+## Only auto-run when executed, not when sourced (unit tests source it).
+if was_executed "${BASH_SOURCE[0]}"; then
+   main "$@"
+fi

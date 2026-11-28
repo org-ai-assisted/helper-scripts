@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/bin/bash -e
 
 ## Copyright (C) 2014 - 2025 ENCRYPTED SUPPORT LLC <adrelanos@whonix.org>
 ## See the file COPYING for copying conditions.
@@ -9,8 +9,6 @@
 ## exit codes:
 ## 0: show Tor consensus time middle range or minimum time
 ## 1: error
-## 2: show Tor certificate lifetime
-## 3: Could not determine any time using Tor from consensus or certificate life time.
 ## 4: Setting time using anondate either not possible or not required.
 
 ## If tor@default is stopped.
@@ -40,23 +38,19 @@
 # output:
 # exit_code: 1
 # ----------
-# cmd_item: anondate --tor-cert-lifetime-invalid
-# output:
-# exit_code: 3
-# ----------
-# cmd_item: anondate --tor-cert-valid-after
-# output:
-# exit_code: 3
-# ----------
 
-#set -x
-set -o errexit
-set -o nounset
-set -o pipefail
-set -o errtrace
-shopt -s inherit_errexit
-shopt -s shift_verbose
-export LC_ALL=C
+## provides was_executed
+# shellcheck source=../libexec/helper-scripts/check_runtime.bsh
+source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/check_runtime.bsh || true
+if ! declare -F was_executed >/dev/null; then
+   printf '%s\n' "$0: ERROR: cannot source check_runtime.bsh!" >&2
+   exit 1
+fi
+
+## provides check_tor_bootstrap_helper (queries Tor); sourced at module scope so
+## shellcheck resolves tor_bootstrap_percent.
+# shellcheck source=../libexec/helper-scripts/tor_bootstrap_check.bsh
+source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/tor_bootstrap_check.bsh
 
 output_cmd() {
    msg="$0: $*"
@@ -74,10 +68,6 @@ exit_handler() {
       meaning="Showed Tor consensus time middle range or minimum time."
    elif [ "${exit_code}" = "1" ]; then
       meaning="error"
-   elif [ "${exit_code}" = "2" ]; then
-      meaning="Showed Tor certificate life time."
-   elif [ "${exit_code}" = "3" ]; then
-      meaning="Could not determine any time using Tor from consensus or certificate life time."
    elif [ "${exit_code}" = "4" ]; then
       meaning="Setting time using anondate either not possible or not required."
    else
@@ -104,206 +94,140 @@ minimum_time_check() {
    output_cmd "INFO: time_result later than minimum-unixtime-show, ok."
 }
 
-cert_postdates_consensus() {
-   ## Partial replay defense. $1 = consensus valid-until (UTC, human-readable).
-   ## Returns 0 when a LIVE Tor certificate's not-before is LATER than the consensus
-   ## valid-until -- i.e. the consensus window closed before the current certificate
-   ## era, so the consensus is stale or REPLAYED and its middle range must NOT be
-   ## used. Returns 1 otherwise (no usable cert date, unparsable, or the cert does
-   ## not post-date the consensus). A live TLS link certificate cannot be replayed,
-   ## so its logged not-before exposes a replayed-old consensus from a partial-path
-   ## attacker. Honest fresh consensus: cert not-before is at or before now, which is
-   ## before valid-until, so never flagged (no false reject). On any uncertainty it
-   ## returns 1 (use the consensus) to avoid withholding a legitimate bootstrap time.
-   local consensus_valid_until cert_valid_after
-   local cert_valid_after_unixtime consensus_valid_until_unixtime
-   consensus_valid_until="$1"
-   if ! cert_valid_after="$(anondate --tor-cert-valid-after 2>/dev/null)" ; then
-      return 1
-   fi
-   if [ -z "${cert_valid_after}" ]; then
-      return 1
-   fi
-   cert_valid_after_unixtime="$(date --utc --date="${cert_valid_after}" "+%s" 2>/dev/null)" || return 1
-   consensus_valid_until_unixtime="$(date --utc --date="${consensus_valid_until}" "+%s" 2>/dev/null)" || return 1
-   if [ "${cert_valid_after_unixtime}" -gt "${consensus_valid_until_unixtime}" ]; then
-      return 0
-   fi
-   return 1
-}
+main() {
+   set -o errexit
+   set -o nounset
+   set -o pipefail
+   set -o errtrace
+   shopt -s inherit_errexit
+   shopt -s shift_verbose
+   export LC_ALL=C
 
-trap exit_handler EXIT
+   trap exit_handler EXIT
 
-who_ami="$(whoami)"
+   who_ami="$(whoami)"
 
-if [ "${who_ami}" = "sdwdate" ]; then
-   anondate_state_folder=/run/sdwdate
-elif [ "$(id -u)" = "0" ]; then
-   anondate_state_folder=/run/anondate
-else
-   anondate_state_folder=/run/anondate
-   printf '%s\n' "ERROR: Must run as root."
-   exit_code=112
-   exit 112
-fi
-
-
-output_cmd "### START: ### $0"
-
-true "INFO: who_ami: '${who_ami}'"
-true "INFO: anondate_state_folder: '${anondate_state_folder}'"
-
-[ -n "${LC_TIME:-}" ] || export LC_TIME=C
-[ -n "${TZ:-}" ] || export TZ=UTC
-
-## capture stdout
-minimum_unixtime_show_unixtime="$(minimum-unixtime-show 2>/dev/null)"
-## capture stderr
-minimum_unixtime_show_human_readable="$(minimum-unixtime-show 2>&1 > /dev/null)"
-
-source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/tor_bootstrap_check.bsh
-check_tor_bootstrap_helper
-
-if [ "${tor_bootstrap_percent}" = "100" ]; then
-   output_cmd "INFO: 100% Tor bootstrap, ok."
-   if tor_circuit_established_check="$(/usr/bin/tor-circuit-established-check)" ; then
-      output_cmd "INFO: tor-circuit-established-check, ok."
-      if [ "${tor_circuit_established_check}" = "1" ]; then
-         output_cmd "INFO: Tor circuit already established, ok."
-      else
-         output_cmd "WARNING: Tor circuit not yet established."
-      fi
+   if [ "${who_ami}" = "sdwdate" ]; then
+      anondate_state_folder=/run/sdwdate
+   elif [ "$(id -u)" = "0" ]; then
+      anondate_state_folder=/run/anondate
    else
-      output_cmd "WARNING: tor-circuit-established-check failed."
+      anondate_state_folder=/run/anondate
+      printf '%s\n' "ERROR: Must run as root."
+      exit_code=112
+      exit 112
    fi
-else
-   output_cmd "WARNING: Tor bootstrap not done."
-fi
 
-## REMINDER: a PARTIAL replay defense (cert_postdates_consensus, used below) guards
-## the consensus middle range. A signed consensus is un-forgeable but REPLAYABLE: an
-## on-path attacker (controlled dir-mirror / bridge, or broken dir TLS) can feed an
-## OLD genuinely-signed consensus, which Tor serves over the ControlPort under a
-## behind clock. anondate-set is forward-only + minimum-time floored, which BOUNDS
-## but does not ELIMINATE this (a replay pins a behind clock at an attacker-chosen
-## PAST time, within (floor, now); Tor's ~4-week tolerance is the outer bound,
-## sdwdate corrects afterwards). The cross-check rejects the middle range when a
-## LIVE Tor cert (un-replayable) post-dates the consensus, catching a partial-path
-## replay; it does NOT stop a full-path attacker that also presents a matching old
-## cert, and catches only a replay older than the freshest live cert not-before.
-## Documented limitation (whonix.org/wiki/Dev/TimeSync 7.3.14-7.3.15).
+   output_cmd "### START: ### $0"
 
-output_cmd "INFO: Attempting to determine Tor consensus time middle range..."
+   true "INFO: who_ami: '${who_ami}'"
+   true "INFO: anondate_state_folder: '${anondate_state_folder}'"
 
-## tor_bootstrap_percent might not be completed yet (not be be 100% yet), but a Tor consensus might have
-## been already downloaded earlier.
-##
-## If Tor consensus has not been downloaded yet, '$vstart' will be empty.
-## Use '&>/dev/null' to suppress expected error message:
-#'ERROR: Variable 'vstart' is empty or contains only whitespace/newlines.'
-##
-## Checking if a Tor consensus has already been downloaded is avoided because this needs access to '$TOR_DIR' '/var/lib/tor'.
-#if anondate --has-consensus ; then
-#output_cmd "INFO: has Tor consensus, ok."
-##
-## Therefore use 'anondate --show-middle-range' to check if a Tor consensus is already available.
-if time_result="$(anondate --show-middle-range 2>/dev/null)" ; then
-   valid_after="$(anondate --show-valid-after)"
-   ## example valid_after:
-   ## 2021-01-21 15:00:00
-   valid_until="$(anondate --show-valid-until)"
-   ## example valid_until:
-   ## 2021-01-21 18:00:00
+   [ -n "${LC_TIME:-}" ] || export LC_TIME=C
+   [ -n "${TZ:-}" ] || export TZ=UTC
 
-   output_cmd "INFO: Tor consensus time middle range could be determined, ok."
+   ## capture stdout
+   minimum_unixtime_show_unixtime="$(minimum-unixtime-show 2>/dev/null)"
+   ## capture stderr
+   minimum_unixtime_show_human_readable="$(minimum-unixtime-show 2>&1 > /dev/null)"
 
-   range_info="valid_after: '${valid_after}' | middle_range: '${time_result}' | valid_until: '${valid_until}'"
+   check_tor_bootstrap_helper
 
-   if [ "${time_result}" = "" ]; then
-      output_cmd "WARNING: Tor consensus time middle range result empty."
-   elif anondate --current-time-in-valid-range ; then
-      output_cmd "INFO: Local system time is already within Tor consensus time valid range, ok."
-      output_cmd "INFO: ${range_info}"
-      output_cmd "INFO: Tor consensus time middle_range: '${time_result}'"
-      if minimum_time_check "${time_result}" ; then
-         output_cmd "INFO: minimum-time-check determined Tor consensus time middle range to be valid (A), ok."
-         ## Deliberately not doing 'echo "$time_result"' here.
-         ## - Since local system time is already within valid range there is no need to fix the clock.
-         ## - Avoid duplicate echo output.
-         #echo "$time_result"
-         exit_code=4
-         ## Deliberately not 'exit' here.
-         ## Tor consensus might be outdated.
-         ## Permit script to flow through 'anondate --tor-cert-lifetime-valid' part.
-      else
-         output_cmd "INFO: minimum-time-check determined Tor consensus time middle range to be obsolete (A), ok."
-      fi
-      output_cmd "INFO: Do not show Tor consensus time middle range as result, ok."
-   else
-      output_cmd "WARNING: local system time is NOT within Tor consensus time valid time range. (${range_info})"
-      if minimum_time_check "${time_result}" ; then
-         output_cmd "INFO: minimum-time-check determined Tor consensus time middle range to be valid (B), ok."
-         ## Partial replay defense (see the REMINDER above): if a live Tor
-         ## certificate post-dates this consensus, it is stale/replayed -- do not
-         ## use its middle range; flow through to the certificate lifetime path.
-         if cert_postdates_consensus "${valid_until}" ; then
-            output_cmd "WARNING: A live Tor certificate post-dates this consensus (valid-until: '${valid_until}'); it looks stale or replayed. Not using its middle range."
+   if [ "${tor_bootstrap_percent}" = "100" ]; then
+      output_cmd "INFO: 100% Tor bootstrap, ok."
+      if tor_circuit_established_check="$(/usr/bin/tor-circuit-established-check)" ; then
+         output_cmd "INFO: tor-circuit-established-check, ok."
+         if [ "${tor_circuit_established_check}" = "1" ]; then
+            output_cmd "INFO: Tor circuit already established, ok."
          else
+            output_cmd "WARNING: Tor circuit not yet established."
+         fi
+      else
+         output_cmd "WARNING: tor-circuit-established-check failed."
+      fi
+   else
+      output_cmd "WARNING: Tor bootstrap not done."
+   fi
+
+   output_cmd "INFO: Attempting to determine Tor consensus time middle range..."
+
+   ## tor_bootstrap_percent might not be completed yet (not be be 100% yet), but a Tor consensus might have
+   ## been already downloaded earlier.
+   ##
+   ## If Tor consensus has not been downloaded yet, '$vstart' will be empty.
+   ## Use '&>/dev/null' to suppress expected error message:
+   #'ERROR: Variable 'vstart' is empty or contains only whitespace/newlines.'
+   ##
+   ## Checking if a Tor consensus has already been downloaded is avoided because this needs access to '$TOR_DIR' '/var/lib/tor'.
+   #if anondate --has-consensus ; then
+   #output_cmd "INFO: has Tor consensus, ok."
+   ##
+   ## Therefore use 'anondate --show-middle-range' to check if a Tor consensus is already available.
+   if time_result="$(anondate --show-middle-range 2>/dev/null)" ; then
+      valid_after="$(anondate --show-valid-after)"
+      ## example valid_after:
+      ## 2021-01-21 15:00:00
+      valid_until="$(anondate --show-valid-until)"
+      ## example valid_until:
+      ## 2021-01-21 18:00:00
+
+      output_cmd "INFO: Tor consensus time middle range could be determined, ok."
+
+      range_info="valid_after: '${valid_after}' | middle_range: '${time_result}' | valid_until: '${valid_until}'"
+
+      if [ "${time_result}" = "" ]; then
+         output_cmd "WARNING: Tor consensus time middle range result empty."
+      elif anondate --current-time-in-valid-range ; then
+         output_cmd "INFO: Local system time is already within Tor consensus time valid range, ok."
+         output_cmd "INFO: ${range_info}"
+         output_cmd "INFO: Tor consensus time middle_range: '${time_result}'"
+         if minimum_time_check "${time_result}" ; then
+            output_cmd "INFO: minimum-time-check determined Tor consensus time middle range to be valid (A), ok."
+            ## Deliberately not doing 'echo "$time_result"' here.
+            ## - Since local system time is already within valid range there is no need to fix the clock.
+            ## - Avoid duplicate echo output.
+            #echo "$time_result"
+            exit_code=4
+            exit 4
+         else
+            output_cmd "INFO: minimum-time-check determined Tor consensus time middle range to be obsolete (A), ok."
+         fi
+         output_cmd "INFO: Do not show Tor consensus time middle range as result, ok."
+      else
+         output_cmd "WARNING: local system time is NOT within Tor consensus time valid time range. (${range_info})"
+         if minimum_time_check "${time_result}" ; then
+            output_cmd "INFO: minimum-time-check determined Tor consensus time middle range to be valid (B), ok."
             output_cmd "INFO: Showing Tor consensus time middle range..."
             output_cmd "INFO: Tor consensus time middle_range: '${time_result}'"
             printf '%s\n' "${time_result}"
             exit_code=0
             exit 0
+         else
+            output_cmd "INFO: Tor consensus time middle_range: '${time_result}'"
+            output_cmd "INFO: minimum-time-check determined Tor consensus time middle range to be obsolete (B), ok."
+            output_cmd "INFO: Do not show Tor consensus time middle range as result, ok."
          fi
-      else
-         output_cmd "INFO: Tor consensus time middle_range: '${time_result}'"
-         output_cmd "INFO: minimum-time-check determined Tor consensus time middle range to be obsolete (B), ok."
-         output_cmd "INFO: Do not show Tor consensus time middle range as result, ok."
-      fi
-   fi
-else
-   output_cmd "WARNING: Could not determine Tor consensus time middle range."
-fi
-
-# else
-#    output_cmd "WARNING: has no Tor consensus yet."
-# fi
-
-output_cmd "INFO: Attempting to determine Tor certificate lifetime..."
-if anondate --tor-cert-lifetime-valid ; then
-   output_cmd "INFO: Tor certificate lifetime valid, ok."
-else
-   output_cmd "WARNING: Tor certificate lifetime invalid according to Tor log. This information might be outdated and not matter."
-   if time_result="$(anondate --tor-cert-valid-after)" ; then
-      output_cmd "INFO: Tor certificate life date: '${time_result}'"
-      time_result_unixtime="$(date --utc --date="${time_result}" "+%s")"
-      current_unixtime="$(date --utc "+%s")"
-      if [ "${current_unixtime}" -ge "${time_result_unixtime}" ]; then
-         output_cmd "INFO: System clock is LATER than Tor certificate life date, ok."
-      else
-         output_cmd "INFO: System clock is EARLIER than Tor certificate life date."
-      fi
-      if minimum_time_check "${time_result}" ; then
-         output_cmd "INFO: minimum-time-check determined Tor certificate lifetime to be valid, ok."
-         output_cmd "INFO: Showing Tor certificate lifetime as result..."
-         output_cmd "INFO: Tor certificate lifetime: '${time_result}'"
-         printf '%s\n' "${time_result}"
-         exit_code=2
-         exit 2
-      else
-         output_cmd "INFO: minimum-time-check determined Tor certificate lifetime to be obsolete, ok."
-         output_cmd "INFO: Do not show Tor certificate lifetime as result, ok."
       fi
    else
-      output_cmd "WARNING: Could not determine Tor certificate lifetime."
+      output_cmd "WARNING: Could not determine Tor consensus time middle range."
    fi
-fi
 
-## Tor consensus time possibly later than system clock but minimum time later than Tor consensus time.
-output_cmd "INFO: Could not determine a time later than minimum time from either Tor consensus time or Tor certificate lifetime, ok."
-output_cmd "INFO: Showing minimum time instead as result..."
-## anondate-set would not set the time backwards anyhow, therefore safe to show minimum time here.
-output_cmd "INFO: minimum time: '${minimum_unixtime_show_human_readable}'"
-printf '%s\n' "${minimum_unixtime_show_human_readable}"
-exit_code=0
-exit 0
+   ## No consensus (or an obsolete one): fall back to the build-date minimum time.
+   ## The Tor-log certificate lifetime is intentionally NOT consulted: its date is
+   ## attacker-influenceable (an on-path MITM of a directory-authority dial, or any
+   ## peer under a non-default `Log info`, can make Tor log a far-future cert
+   ## not-before, which this script would otherwise adopt as a forward clock jump).
+   ## anondate-set is forward-only + minimum-time floored; sdwdate refines precisely
+   ## once a circuit is up.
+   output_cmd "INFO: Showing minimum time instead as result..."
+   ## anondate-set would not set the time backwards anyhow, therefore safe to show minimum time here.
+   output_cmd "INFO: minimum time: '${minimum_unixtime_show_human_readable}'"
+   printf '%s\n' "${minimum_unixtime_show_human_readable}"
+   exit_code=0
+   exit 0
+}
+
+## Only auto-run when executed, not when sourced (unit tests source it).
+if was_executed "${BASH_SOURCE[0]}"; then
+   main "$@"
+fi
