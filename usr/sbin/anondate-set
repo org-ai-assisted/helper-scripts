@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/bin/bash -e
 
 ## Copyright (C) 2014 - 2025 ENCRYPTED SUPPORT LLC <adrelanos@whonix.org>
 ## See the file COPYING for copying conditions.
@@ -9,18 +9,16 @@
 ##
 ## Used by: /usr/libexec/helper-scripts/onion-time-pre-script
 
-#set -x
-set -o errexit
-set -o nounset
-set -o pipefail
-set -o errtrace
-shopt -s inherit_errexit
-shopt -s shift_verbose
-export LC_ALL=C
+## provides was_executed
+# shellcheck source=../libexec/helper-scripts/check_runtime.bsh
+source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/check_runtime.bsh || true
+if ! declare -F was_executed >/dev/null; then
+   printf '%s\n' "$0: ERROR: cannot source check_runtime.bsh!" >&2
+   exit 1
+fi
 
 # shellcheck source=../libexec/helper-scripts/has.bsh
 source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/has.bsh
-set -o pipefail
 
 source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/strings.bsh
 
@@ -91,8 +89,6 @@ exit_handler() {
    systemd_cat_maybe || true
    exit "${exit_code}"
 }
-
-trap exit_handler EXIT
 
 #restart_tor_if_running() {
 #   ## This function restart_tor_if_running is currently not in use.
@@ -173,94 +169,111 @@ set_date() {
    output_cmd "INFO: date command output: '${date_command_output}'"
 }
 
-true "START: $0"
+main() {
+   set -o errexit
+   set -o nounset
+   set -o pipefail
+   set -o errtrace
+   shopt -s inherit_errexit
+   shopt -s shift_verbose
+   export LC_ALL=C
 
-who_ami="$(whoami)"
+   trap exit_handler EXIT
 
-if [ "${who_ami}" = "sdwdate" ]; then
-   anondate_state_folder=/run/sdwdate
-elif [ "$(id -u)" = "0" ]; then
-   anondate_state_folder=/run/anondate
-   mkdir -p "${anondate_state_folder}"
-else
-   anondate_state_folder=/run/anondate
-   printf '%s\n' "$0: ERROR: Must run as root." >&2
-   exit 112
-fi
+   true "START: $0"
 
-indent_style=true
+   who_ami="$(whoami)"
 
-output_init
-
-output_cmd "### START: ### $0"
-
-true "INFO: who_ami: ${who_ami}"
-true "INFO: anondate_state_folder: ${anondate_state_folder}"
-
-if ! has systemd-cat ; then
-   output_cmd "WARNING: Program 'systemd-cat' is unavailable. Unable to write to systemd journal log."
-fi
-
-[ -n "${LC_TIME:-}" ] || export LC_TIME=C
-[ -n "${TZ:-}" ] || export TZ=UTC
-
-anondate_tor_certificate_lifetime_set_file="${anondate_state_folder}/tor_certificate_lifetime_set"
-
-if test -f "${anondate_tor_certificate_lifetime_set_file}" ; then
-   output_cmd "INFO: Status file '${anondate_tor_certificate_lifetime_set_file}' exists."
-else
-   output_cmd "INFO: Status file '${anondate_tor_certificate_lifetime_set_file}' does not yet exist."
-fi
-
-output_cmd "INFO: Running anondate-get..."
-
-anondate_get_exit_code=0
-anondate-get 1> "${anondate_state_folder}/anondate-get-stdout.txt" 2> "${anondate_state_folder}/anondate-get-stderr.txt" || { anondate_get_exit_code="$?" ; true; };
-
-anondate_stdout="$(cat "${anondate_state_folder}/anondate-get-stdout.txt")"
-anondate_stderr="$(cat "${anondate_state_folder}/anondate-get-stderr.txt")"
-
-time_result_human_readable="${anondate_stdout}"
-check_is_not_empty_and_only_one_line time_result_human_readable
-
-indent_style=false
-output_cmd "${anondate_stderr}"
-indent_style=true
-
-if [ "${anondate_get_exit_code}" = "0" ]; then
-   output_cmd "INFO: anondate-get returned Tor consensus middle range time or minimum time."
-   set_date
-   exit_code=0
-   exit 0
-elif [ "${anondate_get_exit_code}" = "1" ]; then
-   output_cmd "INFO: anondate-get error."
-   exit_code=1
-   exit 1
-elif [ "${anondate_get_exit_code}" = "2" ]; then
-   if test -f "${anondate_tor_certificate_lifetime_set_file}" ; then
-      output_cmd "INFO: No, not again setting system clock to Tor certificate lifetime."
+   if [ "${who_ami}" = "sdwdate" ]; then
+      anondate_state_folder=/run/sdwdate
+   elif [ "$(id -u)" = "0" ]; then
+      anondate_state_folder=/run/anondate
+      mkdir -p "${anondate_state_folder}"
    else
-      output_cmd "INFO: Yes, setting system clock to Tor certificate lifetime."
-      set_date
-      output_cmd "INFO: Creating status file '${anondate_tor_certificate_lifetime_set_file}'."
-      touch "${anondate_tor_certificate_lifetime_set_file}"
-      output_cmd "INFO: Done, created status file '${anondate_tor_certificate_lifetime_set_file}'."
-
-      ## If clock was too fast, restart of Tor is required.
-      ## Would this be still required or was this fixed in upstream in Tor?
-      ## Since clock is currently not set backwards anyhow, there is actually no need to restart Tor.
-#       if [ "$(id -u)" = "0" ]; then
-#          restart_tor_if_running
-#       else
-#          output_cmd "ERROR: Tor restart not implemented for users other than 'root'." >&2
-#          exit_code=112
-#          exit 112
-#       fi
-
-      exit_code=2
-      exit 2
+      anondate_state_folder=/run/anondate
+      printf '%s\n' "$0: ERROR: Must run as root." >&2
+      exit 112
    fi
-fi
 
-exit_code=3
-exit 3
+   indent_style=true
+
+   output_init
+
+   output_cmd "### START: ### $0"
+
+   true "INFO: who_ami: ${who_ami}"
+   true "INFO: anondate_state_folder: ${anondate_state_folder}"
+
+   if ! has systemd-cat ; then
+      output_cmd "WARNING: Program 'systemd-cat' is unavailable. Unable to write to systemd journal log."
+   fi
+
+   [ -n "${LC_TIME:-}" ] || export LC_TIME=C
+   [ -n "${TZ:-}" ] || export TZ=UTC
+
+   anondate_tor_certificate_lifetime_set_file="${anondate_state_folder}/tor_certificate_lifetime_set"
+
+   if test -f "${anondate_tor_certificate_lifetime_set_file}" ; then
+      output_cmd "INFO: Status file '${anondate_tor_certificate_lifetime_set_file}' exists."
+   else
+      output_cmd "INFO: Status file '${anondate_tor_certificate_lifetime_set_file}' does not yet exist."
+   fi
+
+   output_cmd "INFO: Running anondate-get..."
+
+   anondate_get_exit_code=0
+   anondate-get 1> "${anondate_state_folder}/anondate-get-stdout.txt" 2> "${anondate_state_folder}/anondate-get-stderr.txt" || { anondate_get_exit_code="$?" ; true; };
+
+   anondate_stdout="$(cat "${anondate_state_folder}/anondate-get-stdout.txt")"
+   anondate_stderr="$(cat "${anondate_state_folder}/anondate-get-stderr.txt")"
+
+   time_result_human_readable="${anondate_stdout}"
+   check_is_not_empty_and_only_one_line time_result_human_readable
+
+   indent_style=false
+   output_cmd "${anondate_stderr}"
+   indent_style=true
+
+   if [ "${anondate_get_exit_code}" = "0" ]; then
+      output_cmd "INFO: anondate-get returned Tor consensus middle range time or minimum time."
+      set_date
+      exit_code=0
+      exit 0
+   elif [ "${anondate_get_exit_code}" = "1" ]; then
+      output_cmd "INFO: anondate-get error."
+      exit_code=1
+      exit 1
+   elif [ "${anondate_get_exit_code}" = "2" ]; then
+      if test -f "${anondate_tor_certificate_lifetime_set_file}" ; then
+         output_cmd "INFO: No, not again setting system clock to Tor certificate lifetime."
+      else
+         output_cmd "INFO: Yes, setting system clock to Tor certificate lifetime."
+         set_date
+         output_cmd "INFO: Creating status file '${anondate_tor_certificate_lifetime_set_file}'."
+         touch "${anondate_tor_certificate_lifetime_set_file}"
+         output_cmd "INFO: Done, created status file '${anondate_tor_certificate_lifetime_set_file}'."
+
+         ## If clock was too fast, restart of Tor is required.
+         ## Would this be still required or was this fixed in upstream in Tor?
+         ## Since clock is currently not set backwards anyhow, there is actually no need to restart Tor.
+#          if [ "$(id -u)" = "0" ]; then
+#             restart_tor_if_running
+#          else
+#             output_cmd "ERROR: Tor restart not implemented for users other than 'root'." >&2
+#             exit_code=112
+#             exit 112
+#          fi
+
+         exit_code=2
+         exit 2
+      fi
+   fi
+
+   exit_code=3
+   exit 3
+}
+
+## Only auto-run when executed, not when sourced (unit tests source it).
+if was_executed "${BASH_SOURCE[0]}"; then
+   main "$@"
+fi
