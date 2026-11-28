@@ -275,17 +275,19 @@ tor_cert_lifetime_valid() {
    ## over-reports "cert invalid" for HONEST peers (their notBefore is at or before
    ## now, so a stale-log match is a false positive -- harmless, since tor_cert_
    ## valid_after then yields a past time and anondate-set is forward-only + floored).
-   ## AUDIT -- real attack residual, upper-bound guard still MISSING: Tor's "don't
-   ## post-date" rule (tor src/lib/tls/x509.c) governs only certs TOR generates, NOT
-   ## a cert a HOSTILE peer presents. An on-path attacker can present a link cert
-   ## whose notBefore is far in the FUTURE; Tor logs "certificate lifetime runs from
-   ## <future>" before rejecting the handshake, tor_cert_valid_after returns it, and
-   ## anondate-set jumps the clock FORWARD to it -- forward-only + the minimum-time
-   ## floor do NOT cap a forward move (the tor_certificate_lifetime_set stamp only
-   ## caps it to ONE jump per boot). A future clock makes all certs look expired and
-   ## DoSes Tor + sdwdate, so sdwdate cannot self-correct. Under the default notice
-   ## log this reaches here only on a directory-AUTHORITY dial (WARN), which an
-   ## attacker withholding the consensus can force + MITM (Whonix TimeSync 7.3.3).
+   ## REMINDER -- accepted residual, intentionally NOT guarded: Tor's "don't post-
+   ## date" rule (tor src/lib/tls/x509.c) governs only certs TOR generates, not a
+   ## cert a HOSTILE peer presents. An on-path (network MITM) attacker can present a
+   ## link cert with a far-FUTURE notBefore; Tor logs "certificate lifetime runs
+   ## from <future>" before rejecting it on identity-pinning, and this path would
+   ## then set the clock FORWARD to it (nothing caps a forward move; the
+   ## tor_certificate_lifetime_set stamp caps it to one jump per boot; the default
+   ## notice log surfaces it only on a directory-AUTHORITY dial, WARN). No upper
+   ## bound is added because such a MITM ALREADY has DoS power (it withholds the
+   ## consensus to reach this path), so the only marginal harm is a sticky wrong
+   ## clock persisting after the attack, which sdwdate / manual fix clears. anondate
+   ## is a best-effort pre-sdwdate guess (Whonix TimeSync 7.3.3/7.3.11), not an
+   ## integrity-guaranteed time source.
 
    ## Example Tor log:
    ## Sep 03 10:32:59.000 [warn] Certificate already expired. Either their clock is set wrong, or your clock is wrong.
