@@ -237,10 +237,13 @@ main() {
       exit 1
    fi
 
-   ## Any other anondate-get exit (not root, or no forward clock change needed):
-   ## anondate-set has nothing to do.
-   exit_code=3
-   exit 3
+   ## anondate-get returns 0 (a time to apply) or 1 (error); set_date itself exits 3
+   ## when no forward change is needed. Any OTHER code here means anondate-get could
+   ## not run as expected (missing, wrong privileges, crash) -- report an error
+   ## rather than masking it as a benign "not required".
+   output_cmd "ERROR: anondate-get returned unexpected exit code '${anondate_get_exit_code}'."
+   exit_code=1
+   exit 1
 }
 
 ## Only auto-run when executed, not when sourced (unit tests source it).
