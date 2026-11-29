@@ -217,15 +217,17 @@ main() {
    anondate_stdout="$(cat "${anondate_state_folder}/anondate-get-stdout.txt")"
    anondate_stderr="$(cat "${anondate_state_folder}/anondate-get-stderr.txt")"
 
-   time_result_human_readable="${anondate_stdout}"
-   check_is_not_empty_and_only_one_line time_result_human_readable
-
    indent_style=false
    output_cmd "${anondate_stderr}"
    indent_style=true
 
    if [ "${anondate_get_exit_code}" = "0" ]; then
       output_cmd "INFO: anondate-get returned Tor consensus middle range time or minimum time."
+      ## stdout carries the time to set; require it non-empty only on this path.
+      ## anondate-get emits nothing on its non-0 paths, so checking unconditionally
+      ## would abort errexit before the exit-code dispatch below.
+      time_result_human_readable="${anondate_stdout}"
+      check_is_not_empty_and_only_one_line time_result_human_readable
       set_date
       exit_code=0
       exit 0
@@ -235,8 +237,8 @@ main() {
       exit 1
    fi
 
-   ## anondate-get exit 4 (clock already fine / not needed) or any other code: no
-   ## forward clock change to make.
+   ## Any other anondate-get exit (not root, or no forward clock change needed):
+   ## anondate-set has nothing to do.
    exit_code=3
    exit 3
 }

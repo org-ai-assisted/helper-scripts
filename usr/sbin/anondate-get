@@ -9,7 +9,6 @@
 ## exit codes:
 ## 0: show Tor consensus time middle range or minimum time
 ## 1: error
-## 4: Setting time using anondate either not possible or not required.
 
 ## If tor@default is stopped.
 # sudo anondate-tester
@@ -68,8 +67,6 @@ exit_handler() {
       meaning="Showed Tor consensus time middle range or minimum time."
    elif [ "${exit_code}" = "1" ]; then
       meaning="error"
-   elif [ "${exit_code}" = "4" ]; then
-      meaning="Setting time using anondate either not possible or not required."
    else
       meaning="Unexpected error (2)."
    fi
@@ -183,15 +180,15 @@ main() {
          output_cmd "INFO: Tor consensus time middle_range: '${time_result}'"
          if minimum_time_check "${time_result}" ; then
             output_cmd "INFO: minimum-time-check determined Tor consensus time middle range to be valid (A), ok."
-            ## Deliberately not doing 'echo "$time_result"' here.
-            ## - Since local system time is already within valid range there is no need to fix the clock.
-            ## - Avoid duplicate echo output.
-            #echo "$time_result"
-            exit_code=4
-            exit 4
          else
             output_cmd "INFO: minimum-time-check determined Tor consensus time middle range to be obsolete (A), ok."
          fi
+         ## Clock already within the consensus valid range, so do NOT emit the
+         ## middle range (no duplicate echo; an in-range clock needs no middle-range
+         ## move). Flow through to the minimum-time floor instead: a clock that is
+         ## in-range but still below the build-date floor is then raised by
+         ## anondate-set (forward-only, so an already-above-floor clock is a no-op).
+         ## A distinct exit here would skip the floor and leave such a clock unraised.
          output_cmd "INFO: Do not show Tor consensus time middle range as result, ok."
       else
          output_cmd "WARNING: local system time is NOT within Tor consensus time valid time range. (${range_info})"
