@@ -187,7 +187,7 @@ has_consensus() {
 }
 
 show-valid-after() {
-   vstart="$(/usr/libexec/helper-scripts/tor_consensus_valid-after.py)"
+   vstart="$("${HELPER_SCRIPTS_PATH:-}/usr/libexec/helper-scripts/tor_consensus_valid-after.py")"
    #vstart="$(sed -n "/^valid-after \(${DATE_RE}\)"'$/s//\1/p; t q; b; :q q' ${consensus})" || exit 1
    check_is_not_empty_and_only_one_line vstart
    if [ "${show_valid_after_}" = "true" ]; then
@@ -196,7 +196,7 @@ show-valid-after() {
 }
 
 show-valid-until() {
-   vend="$(/usr/libexec/helper-scripts/tor_consensus_valid-until.py)"
+   vend="$("${HELPER_SCRIPTS_PATH:-}/usr/libexec/helper-scripts/tor_consensus_valid-until.py")"
    #vend="$(sed -n "/^valid-until \(${DATE_RE}\)"'$/s//\1/p; t q; b; :q q' ${consensus})" || exit 1
    check_is_not_empty_and_only_one_line vend
    if [ "${show_valid_until_}" = "true" ]; then
