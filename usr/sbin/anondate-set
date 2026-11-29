@@ -182,20 +182,23 @@ main() {
 
    who_ami="$(whoami)"
 
-   if [ -n "${ANONDATE_STATE_FOLDER:-}" ]; then
-      ## Any-path override for headless non-root testing; production leaves it
-      ## unset and falls to the identity-based default below.
-      anondate_state_folder="${ANONDATE_STATE_FOLDER}"
-      mkdir -p "${anondate_state_folder}"
-   elif [ "${who_ami}" = "sdwdate" ]; then
+   if [ "${who_ami}" = "sdwdate" ]; then
       anondate_state_folder=/run/sdwdate
    elif [ "$(id -u)" = "0" ]; then
       anondate_state_folder=/run/anondate
-      mkdir -p "${anondate_state_folder}"
+      mkdir -p -- "${anondate_state_folder}"
    else
       anondate_state_folder=/run/anondate
       printf '%s\n' "$0: ERROR: Must run as root." >&2
       exit 112
+   fi
+
+   if [ -n "${ANONDATE_STATE_FOLDER:-}" ]; then
+      ## Test-only state-folder redirect, applied AFTER the privilege gate above
+      ## so it never bypasses it: only an already-authorized sdwdate/root run
+      ## reaches here. Production leaves it unset.
+      anondate_state_folder="${ANONDATE_STATE_FOLDER}"
+      mkdir -p -- "${anondate_state_folder}"
    fi
 
    indent_style=true
