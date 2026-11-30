@@ -32,6 +32,7 @@ mypy_cache_dir="${git_toplevel}/.mypy_cache"
 mypy=(mypy --config-file="${pyrc}" --cache-dir="${mypy_cache_dir}")
 
 py_lib_to_test_list=(
+  'kernel_cmdline'
   'stdisplay'
   'sanitize_string'
   'strip_markup'

@@ -321,6 +321,16 @@ lm_expect_result_table=(
   "${iso_live_semi_persistent_unsafe_msg}" # 17
 )
 
+alt_kernel_cmdline_file="$(mktemp)"
+
+cleanup_alt_kernel_cmdline_file() {
+  safe-rm -f -- "${alt_kernel_cmdline_file}"
+}
+trap cleanup_alt_kernel_cmdline_file EXIT
+
+printf '%s\n' 'rd.live.image' > "${alt_kernel_cmdline_file}"
+export alt_kernel_cmdline_file
+
 run_live_mode_assert() {
   local item_idx additional_mount_entry phys_dev_state_list \
     phys_dev_state_item bit_list phys_dev removable_int test_passed result_str
@@ -350,9 +360,6 @@ run_live_mode_assert() {
     printf '%s\n' "${removable_int}" \
       > "${sysfs_prefix}/sys/class/block/${phys_dev}/removable"
   done
-
-  kernel_cmdline="rd.live.image"
-  export kernel_cmdline
 
   proc_mount_contents="${lm_base_mount_str}${additional_mount_entry}"
   true "$0: INFO: sourcing usr/libexec/helper-scripts/live-mode.sh (1)"
