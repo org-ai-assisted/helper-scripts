@@ -23,30 +23,39 @@ true "${BASH_SOURCE[0]}: START"
 
 true "${BASH_SOURCE[0]}: INFO: FLOCKER: ${FLOCKER-}"
 
-## No fallback outside of /run/user/$EUID by design. A fallback such as /tmp or
-## a 1777 root:root dir under /run would introduce TOCTOU issues. A fallback to
-## ${HOME}/.cache would allow multiple instances of the script to run at once
-## if one instance is launched before login and another one after. Callers who
-## launch locking scripts before user login must create a /run/user/$EUID
-## directory with the proper ownership themselves.
-flocker_runtime_dir="${XDG_RUNTIME_DIR:-/run/user/${EUID}}"
-if ! [ -e "${flocker_runtime_dir}" ] && [ "${flocker_runtime_dir}" = '/run/user/0' ]; then
-  ## Root should have this directory if it doesn't exist yet.
+## The self-lock dir is the per-uid /run/flocker/${EUID} under the ROOT-OWNED
+## /run/flocker (mode 0711), NOT the user-owned /run/user/${EUID}. Only root can
+## create an entry in a root-owned parent, so no unprivileged process can pre-plant
+## a symlink the lock then resolves through. In a real user session the
+## user-runtime-dir@.service drop-in (helper-scripts 36_flocker-dir.conf) has already
+## created the per-uid dir as a nosymfollow tmpfs via per-uid-runtime-mount. Before
+## any session (image build / early boot) only root runs locking scripts, and root
+## creates the dir on demand just below -- a plain dir, the degraded form of that
+## tmpfs, still safe because root owns the 0711 parent (/run is root-owned, so the
+## parent itself cannot be pre-planted either).
+##
+## No fallback outside /run/flocker by design. A 1777 dir under /run invites TOCTOU;
+## a ${HOME}/.cache fallback would split-brain a pre-login and a post-login instance
+## into two different locks. A non-root caller with no session dir therefore FAILS
+## CLOSED below rather than locking against the wrong inode.
+##
+## FLOCKER_RUN_DIR_BASE overrides the base for the test harness (a user-owned
+## tmpdir), mirroring msgcollector's MSGCOLLECTOR_RUN_DIR_BASE; unset -> the
+## production /run/flocker. An adversary-set base only breaks the caller's OWN
+## single-instance lock (a self-DoS), never crosses a privilege boundary, and
+## adversary-controlled process env is out of scope by threat model.
+flocker_run_base="${FLOCKER_RUN_DIR_BASE:-/run/flocker}"
+flocker_temp_folder="${flocker_run_base}/${EUID}"
+if [ ! -e "${flocker_temp_folder}" ] && [ "${EUID}" = "0" ]; then
   # shellcheck disable=SC2174
-  if ! mkdir --parents --mode=0700 -- "${flocker_runtime_dir}"; then
-    printf '%s\n' "$0: ERROR: Could not create flocker runtime dir at '${flocker_runtime_dir}'!"
+  if ! mkdir --parents --mode=0711 -- "${flocker_run_base}" \
+    || ! mkdir --parents --mode=0700 -- "${flocker_temp_folder}"; then
+    printf '%s\n' "$0: ERROR: could not create lock dir at '${flocker_temp_folder}'!" 1>&2
     exit 1
   fi
 fi
-if [ -d "${flocker_runtime_dir}" ] && [ ! -L "${flocker_runtime_dir}" ] && [ -O "${flocker_runtime_dir}" ]; then
-  flocker_temp_folder="${flocker_runtime_dir}/flocker-temp-folder"
-else
-  printf '%s\n' "$0: ERROR: no per-user runtime dir with proper ownership, cannot create a lock directory!" 1>&2
-  exit 1
-fi
-mkdir --parents -- "${flocker_temp_folder}"
-if [ -L "${flocker_temp_folder}" ] || [ ! -O "${flocker_temp_folder}" ]; then
-  printf '%s\n' "$0: ERROR: refusing unexpected symlink or non-owned directory at lock directory location '${flocker_temp_folder}'!" 1>&2
+if [ ! -d "${flocker_temp_folder}" ] || [ -L "${flocker_temp_folder}" ] || [ ! -O "${flocker_temp_folder}" ]; then
+  printf '%s\n' "$0: ERROR: no per-user lock dir with proper ownership at '${flocker_temp_folder}', cannot create a lock directory!" 1>&2
   exit 1
 fi
 
@@ -75,7 +84,7 @@ flocker_path_substituted="${flocker_path_substituted//./_dot_}"
 flocker_lockfile="${flocker_temp_folder}/${flocker_path_substituted}"
 
 if ! test -f "${flocker_lockfile}"; then
-  ## style-ok: lpe-symlink-follow -- lockfile under /run/user/${EUID} (0700, per-uid; root uses /run/user/0); no cross-user symlink plant.
+  ## style-ok: lpe-symlink-follow -- lockfile under /run/flocker/${EUID} (0700, per-uid, root-owned parent); no cross-user symlink plant.
   touch -- "${flocker_lockfile}"
 fi
 

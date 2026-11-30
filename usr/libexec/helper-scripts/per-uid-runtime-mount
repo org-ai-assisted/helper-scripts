@@ -1,0 +1,177 @@
+#!/bin/bash -e
+
+## Copyright (C) 2026 - 2026 ENCRYPTED SUPPORT LLC <adrelanos@whonix.org>
+## See the file COPYING for copying conditions.
+
+## Mount a private nosymfollow tmpfs over a per-user runtime directory
+## (<base>/<uid>). Generic primitive: the caller supplies the ROOT-OWNED base
+## (e.g. /run/msgcollector, /run/flocker). Run as root -- from a
+## user-runtime-dir@.service ExecStartPost drop-in with the uid as the last
+## argument, or directly by a root process that needs the dir before any user
+## session exists. '--umount' (ExecStopPost) tears it down at logout.
+## - nosymfollow: the kernel refuses to follow any symlink on the mount, closing
+##   the symlink confused-deputy read and write-redirect for all processes (a
+##   FIFO is not a symlink, so legit FIFOs on the mount still work).
+## - nosuid,nodev,noexec: standard /run hardening.
+## - mode=0700 + uid/gid: only the owning user can touch the dir.
+## Failure is loud; a systemd drop-in's '-' prefix keeps login safe on a kernel/
+## util-linux without nosymfollow (no has-X||fallback probing in here).
+##
+## SECURITY -- safe by construction. The parent <base> is ROOT-OWNED (mode 0711):
+## an unprivileged process cannot create, remove or swap the per-uid entry (that
+## needs write to a root-only directory), so root never resolves the mount target
+## through a user-planted symlink. There is no confused-deputy / TOCTOU race to
+## defend against -- unlike a dir under the user-owned /run/user/<uid>, which would
+## need fd-pinning gymnastics. The per-uid dir is created user-owned (install -d)
+## BEFORE the mount so a kernel without nosymfollow still yields a usable (plain,
+## unprotected) dir rather than locking the user out; the mount is best-effort on
+## top. A caller that only needs the dir (not the hardening) runs this best-effort
+## and proceeds once the dir exists and passes its own owner/symlink checks.
+
+## provides was_executed
+# shellcheck source=./check_runtime.bsh
+source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/check_runtime.bsh || true
+if ! declare -F was_executed >/dev/null; then
+  printf '%s\n' "$0: ERROR: cannot source check_runtime.bsh!" >&2
+  exit 1
+fi
+
+run_base_is_sane() {
+  ## The whole design rests on <base> being a real, root-owned directory (only
+  ## root can then create the per-uid entry). Refuse a symlink: install/stat/umount
+  ## would otherwise follow it and act on -- or widen the mode of -- its target
+  ## BEFORE any later check. Absent is sane: the mount path creates it root-owned.
+  local base
+  base="$1"
+  if [ -L "${base}" ]; then
+    return 1
+  fi
+  if [ -e "${base}" ] && [ "$(stat --format='%u' -- "${base}")" != "0" ]; then
+    return 1
+  fi
+  return 0
+}
+
+main() {
+  set -o errexit
+  set -o nounset
+  set -o pipefail
+  set -o errtrace
+  shopt -s inherit_errexit
+  shopt -s shift_verbose
+  export LC_ALL=C
+
+  local mode run_base uid per_uid_dir existing_options effective_options
+  mode="mount"
+  if [ "${1:-}" = "--umount" ]; then
+    mode="umount"
+    shift
+  fi
+  run_base="${1:-}"
+  uid="${2:-}"
+
+  ## The base must be an absolute, single-component path directly under /run so a
+  ## caller cannot steer the mount outside the intended root-owned namespace.
+  case "${run_base}" in
+    /run/*/*|*/.*|'')
+      printf '%s\n' "$0: ERROR: base must be /run/<name>, got '${run_base}'." >&2
+      return 1
+      ;;
+    /run/*)
+      ;;
+    *)
+      printf '%s\n' "$0: ERROR: base must be /run/<name>, got '${run_base}'." >&2
+      return 1
+      ;;
+  esac
+
+  ## The unit passes %i (the uid); require numeric before it reaches a mount path.
+  case "${uid}" in
+    ''|*[!0-9]*)
+      printf '%s\n' "$0: ERROR: requires a numeric uid, got '${uid}'." >&2
+      return 1
+      ;;
+  esac
+
+  if [ "$(id --user)" != "0" ]; then
+    printf '%s\n' "$0: ERROR: must run as root." >&2
+    return 1
+  fi
+
+  per_uid_dir="${run_base}/${uid}"
+
+  if [ "${mode}" = "umount" ]; then
+    ## Logout teardown. Validate the parent AND the per-uid entry: an intermediate
+    ## symlink at the parent makes umount/rmdir act through a canonicalized target
+    ## even when the entry itself is not a symlink.
+    if ! run_base_is_sane "${run_base}"; then
+      printf '%s\n' "$0: ERROR: '${run_base}' is not a root-owned directory; refusing umount." >&2
+      return 1
+    fi
+    if [ -L "${per_uid_dir}" ]; then
+      printf '%s\n' "$0: ERROR: '${per_uid_dir}' is a symlink; refusing umount." >&2
+      return 1
+    fi
+    umount -- "${per_uid_dir}" 2>/dev/null || true
+    rmdir -- "${per_uid_dir}" 2>/dev/null || true
+    return 0
+  fi
+
+  ## Validate the parent BEFORE install can act on a bad one: install --directory
+  ## follows a symlinked '${run_base}' and would widen its target to 0711 before any
+  ## later check could refuse. Only root can create the per-uid entry, so the mount
+  ## is race-free; root is the running user, so a freshly created parent is
+  ## root-owned, and /run already exists, so only this last component is created.
+  if ! run_base_is_sane "${run_base}"; then
+    printf '%s\n' "$0: ERROR: '${run_base}' is not a root-owned directory; refusing." >&2
+    return 1
+  fi
+  install --directory --mode=0711 -- "${run_base}"
+
+  ## A symlink at the per-uid entry is impossible given the root-owned parent;
+  ## refuse it BEFORE any findmnt/mount that would canonicalize the target.
+  if [ -L "${per_uid_dir}" ]; then
+    printf '%s\n' "$0: ERROR: '${per_uid_dir}' is a symlink; refusing." >&2
+    return 1
+  fi
+
+  ## Idempotent re-run within a login: our nosymfollow mount already present.
+  existing_options="$(findmnt --noheadings --output OPTIONS -- "${per_uid_dir}" 2>/dev/null || true)"
+  case ",${existing_options}," in
+    *,nosymfollow,*)
+      printf '%s\n' "$0: INFO: '${per_uid_dir}' already mounted nosymfollow." >&2
+      return 0
+      ;;
+  esac
+
+  ## Create user-owned up front (create+chown+mode in one) so the dir is usable
+  ## even when the mount below is skipped on an old kernel.
+  install --directory --owner="${uid}" --group="${uid}" --mode=0700 -- "${per_uid_dir}"
+
+  mount --types tmpfs \
+    --options "nosuid,nodev,noexec,nosymfollow,mode=0700,uid=${uid},gid=${uid}" \
+    tmpfs "${per_uid_dir}"
+
+  ## Fail loud if nosymfollow was silently dropped, so a tmpfs WITHOUT the
+  ## protection never passes as success. Unmount it; the user-owned dir remains.
+  effective_options="$(findmnt --noheadings --output OPTIONS -- "${per_uid_dir}" 2>/dev/null || true)"
+  case ",${effective_options}," in
+    *,nosymfollow,*)
+      ## nosymfollow applied; proceed.
+      ;;
+    *)
+      umount -- "${per_uid_dir}" 2>/dev/null || true
+      printf '%s\n' "$0: ERROR: nosymfollow not honored at '${per_uid_dir}' (options '${effective_options}'); unmounted and refusing." >&2
+      return 1
+      ;;
+  esac
+
+  ## Private propagation so the mount never leaks into another namespace.
+  mount --make-private -- "${per_uid_dir}"
+  printf '%s\n' "$0: INFO: '${per_uid_dir}' mounted nosymfollow." >&2
+}
+
+## Only auto-run when executed, not when sourced (unit tests source it).
+if was_executed "${BASH_SOURCE[0]}"; then
+  main "$@"
+fi
