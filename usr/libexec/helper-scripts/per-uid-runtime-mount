@@ -3,12 +3,17 @@
 ## Copyright (C) 2026 - 2026 ENCRYPTED SUPPORT LLC <adrelanos@whonix.org>
 ## See the file COPYING for copying conditions.
 
-## Mount a private nosymfollow tmpfs over a per-user runtime directory
-## (<base>/<uid>). Generic primitive: the caller supplies the ROOT-OWNED base
-## (e.g. /run/msgcollector, /run/flocker). Run as root -- from a
-## user-runtime-dir@.service ExecStartPost drop-in with the uid as the last
-## argument, or directly by a root process that needs the dir before any user
-## session exists. '--umount' (ExecStopPost) tears it down at logout.
+## Provision a per-user runtime directory (<base>/<uid>) under a ROOT-OWNED base
+## (e.g. /run/msgcollector, /run/flocker). Generic primitive, run as root. One
+## verb is REQUIRED (no implicit default):
+##   --mount       create the dirs and mount a private nosymfollow tmpfs over the
+##                 per-uid dir. The session path -- from a user-runtime-dir@.service
+##                 ExecStartPost drop-in with %i (the uid) as the last argument.
+##   --mkdir-only  create the dirs ONLY (root-owned base + user-owned per-uid), NO
+##                 mount. For a chroot / image-build context where a tmpfs mount is
+##                 unwanted or non-functional; yields the degraded (plain) dir that
+##                 a caller's own owner/symlink guard still accepts.
+##   --umount      tear down the per-uid mount + dir (ExecStopPost, at logout).
 ## - nosymfollow: the kernel refuses to follow any symlink on the mount, closing
 ##   the symlink confused-deputy read and write-redirect for all processes (a
 ##   FIFO is not a symlink, so legit FIFOs on the mount still work).
@@ -62,11 +67,23 @@ main() {
   export LC_ALL=C
 
   local mode run_base uid per_uid_dir existing_options effective_options
-  mode="mount"
-  if [ "${1:-}" = "--umount" ]; then
-    mode="umount"
-    shift
-  fi
+  ## One verb is REQUIRED -- no implicit default, so neither action is the bare case.
+  case "${1:-}" in
+    --mount)
+      mode="mount"
+      ;;
+    --mkdir-only)
+      mode="mkdir-only"
+      ;;
+    --umount)
+      mode="umount"
+      ;;
+    *)
+      printf '%s\n' "$0: ERROR: first argument must be --mount, --mkdir-only or --umount, got '${1:-}'." >&2
+      return 1
+      ;;
+  esac
+  shift
   run_base="${1:-}"
   uid="${2:-}"
 
@@ -133,6 +150,16 @@ main() {
   if [ -L "${per_uid_dir}" ]; then
     printf '%s\n' "$0: ERROR: '${per_uid_dir}' is a symlink; refusing." >&2
     return 1
+  fi
+
+  ## --mkdir-only: provision the plain dirs (root-owned base + user-owned per-uid)
+  ## WITHOUT mounting. For a chroot / image-build context where a tmpfs mount is
+  ## unwanted or non-functional; the per-uid dir is the degraded (unprotected) form
+  ## that lockfile.sh's own guard accepts (dir exists, non-symlink, caller-owned).
+  if [ "${mode}" = "mkdir-only" ]; then
+    install --directory --owner="${uid}" --group="${uid}" --mode=0700 -- "${per_uid_dir}"
+    printf '%s\n' "$0: INFO: '${per_uid_dir}' provisioned (no mount)." >&2
+    return 0
   fi
 
   ## Idempotent re-run within a login: our nosymfollow mount already present.
