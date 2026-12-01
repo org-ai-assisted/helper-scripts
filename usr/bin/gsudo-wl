@@ -34,7 +34,11 @@ fi
 if [ "$(id --user)" != '0' ]; then
   true "INFO: Not running as root. Re-executing using sudo."
   if test -o xtrace; then
-    sudo -- env SHELLOPTS="$(shellopts_with_xtrace)" "$0" "$@"
+    ## Out-param, NOT $(...): a command-substitution subshell drops errexit from
+    ## SHELLOPTS, which would re-exec fail-open.
+    shellopts_with_xtrace
+    # shellcheck disable=SC2154  # shellopts_with_xtrace_out set by shellopts_with_xtrace
+    sudo -- env SHELLOPTS="${shellopts_with_xtrace_out}" "$0" "$@"
   else
     sudo -- "$0" "$@"
   fi

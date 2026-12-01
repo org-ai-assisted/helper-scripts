@@ -101,10 +101,14 @@ if [ "${FLOCKER-}" != "${0}" ]; then
     ## so the common (non-xtrace) lock path stays dependency-free. Safe to source:
     ## xtrace.bsh is a co-installed sibling, and the dist-installer-cli standalone
     ## inlines it (build-dist-installer-cli), so the function is always defined
-    ## wherever lockfile.sh runs.
+    ## wherever lockfile.sh runs. Out-param, NOT $(...): a command substitution
+    ## subshell without inherit_errexit (this no-strict helper sets none) drops
+    ## errexit from SHELLOPTS, which would re-exec the lock + command fail-open.
     # shellcheck source=./xtrace.bsh
     source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/xtrace.bsh
-    exec env SHELLOPTS="$(shellopts_with_xtrace)" FLOCKER="${0}" flock --conflict-exit-code 75 --close --exclusive --nonblock "${flocker_lockfile}" "${0}" "${@}"
+    shellopts_with_xtrace
+    # shellcheck disable=SC2154  # shellopts_with_xtrace_out set by shellopts_with_xtrace
+    exec env SHELLOPTS="${shellopts_with_xtrace_out}" FLOCKER="${0}" flock --conflict-exit-code 75 --close --exclusive --nonblock "${flocker_lockfile}" "${0}" "${@}"
   else
     exec env FLOCKER="${0}" flock --conflict-exit-code 75 --close --exclusive --nonblock "${flocker_lockfile}" "${0}" "${@}"
   fi
