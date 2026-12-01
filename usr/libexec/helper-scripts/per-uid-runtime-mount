@@ -300,8 +300,15 @@ main() {
     return 1
   fi
 
+  ## size=/nr_inodes= bound the tmpfs: an UNSIZED tmpfs defaults to 50% of RAM for
+  ## data AND an unbounded inode count, so the per-uid owner (an unprivileged user)
+  ## could exhaust host memory far past any runtime-dir limit -- a memory-pressure
+  ## DoS. size= caps data; nr_inodes= caps the file count independently (tmpfs inode
+  ## metadata is NOT charged against size=, so without nr_inodes millions of empty
+  ## files still exhaust kernel memory). The caps are generous for a per-user IPC
+  ## spool / lock dir (small files) yet orders of magnitude below a DoS threshold.
   mount --types tmpfs \
-    --options "nosuid,nodev,noexec,nosymfollow,mode=0700,uid=${uid},gid=${uid}" \
+    --options "nosuid,nodev,noexec,nosymfollow,mode=0700,uid=${uid},gid=${uid},size=16m,nr_inodes=16384" \
     tmpfs "${per_uid_dir}"
 
   ## Fail loud if nosymfollow was silently dropped, so a tmpfs WITHOUT the
