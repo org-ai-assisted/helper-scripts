@@ -200,7 +200,8 @@ Arguments:
             self.assertLessEqual(
                 len(output),
                 5,
-                f"output {output!r} exceeds max_length for {untrusted_input!r}",
+                f"output {output!r} exceeds max_length "
+                f"for {untrusted_input!r}",
             )
             self.assertEqual(output, expected)
 
