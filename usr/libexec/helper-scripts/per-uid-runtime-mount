@@ -163,9 +163,13 @@ main() {
   fi
 
   ## The base must be an absolute, single-component path directly under /run so a
-  ## caller cannot steer the mount outside the intended root-owned namespace.
+  ## caller cannot steer the mount outside the intended root-owned namespace. A
+  ## trailing slash / empty final segment is rejected too: '/run/' (e.g. a '/run/'
+  ## built from an empty name) would otherwise match the '/run/*' accept arm (glob
+  ## '*' matches empty) and reach 'install --directory /run/', widening /run itself
+  ## to 0711.
   case "${run_base}" in
-    /run/*/*|*/.*|'')
+    /run/*/*|*/.*|*/|'')
       printf '%s\n' "$0: ERROR: --path must be /run/<name>, got '${run_base}'." >&2
       return 1
       ;;
