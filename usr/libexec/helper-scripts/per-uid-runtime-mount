@@ -287,6 +287,19 @@ main() {
   ## even when the mount below is skipped on an old kernel.
   install --directory --owner="${uid}" --group="${uid}" --mode=0700 -- "${per_uid_dir}"
 
+  ## Refuse to mount a fresh tmpfs OVER a NON-EMPTY plain dir: it would HIDE the
+  ## existing content (pending spool/message files) and orphan any inotify watch
+  ## on the now-covered inode (the watch stays on the covered dir; new events land
+  ## on the tmpfs -> lost). In normal session cycling the dir is freshly created
+  ## (empty) here, or already our mount (handled above), so a populated plain dir
+  ## is an abnormal state -- fail SAFE, leaving the usable plain dir UNCOVERED,
+  ## rather than silently burying data. The '-' prefix on the drop-in keeps login
+  ## safe. 'find ... -print -quit' stops at the first entry (dotfiles included).
+  if [ -n "$(find "${per_uid_dir}" -mindepth 1 -print -quit)" ]; then
+    printf '%s\n' "$0: ERROR: '${per_uid_dir}' is a non-empty plain directory; refusing to mount over it (would hide its content)." >&2
+    return 1
+  fi
+
   mount --types tmpfs \
     --options "nosuid,nodev,noexec,nosymfollow,mode=0700,uid=${uid},gid=${uid}" \
     tmpfs "${per_uid_dir}"
