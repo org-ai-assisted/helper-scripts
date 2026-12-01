@@ -67,14 +67,31 @@ def sanitize_stdin_noblock(
 
     try:
         for untrusted_line in sys.stdin:
-            sanitized_string: str = sanitize_string(untrusted_line)
+            ## Split off the line delimiter BEFORE sanitizing. An unclosed HTML
+            ## construct ('<script', '<!--', an unterminated quoted attribute,
+            ## ...) otherwise makes html.parser consume through end-of-buffer
+            ## INCLUDING the trailing newline, so the line is emitted without
+            ## its delimiter and splices onto the next -- defeating line-by-line
+            ## mode (records merge, and a downstream per-line filter can then
+            ## drop a merged record whole). Re-emit the delimiter afterward.
+            if untrusted_line.endswith("\n"):
+                untrusted_body = untrusted_line[:-1]
+                line_delimiter = "\n"
+            else:
+                untrusted_body = untrusted_line
+                line_delimiter = ""
+            sanitized_string: str = sanitize_string(untrusted_body)
             if max_string_length is not None:
                 sanitized_string = sanitized_string[:max_string_length]
                 max_string_length -= len(sanitized_string)
             sys.stdout.write(sanitized_string)
-            sys.stdout.flush()
+            ## On a limit-truncated line, stop WITHOUT the delimiter (the line is
+            ## cut mid-content); otherwise restore the line delimiter.
             if max_string_length is not None and max_string_length <= 0:
+                sys.stdout.flush()
                 break
+            sys.stdout.write(line_delimiter)
+            sys.stdout.flush()
         if append_newline:
             sys.stdout.write("\n")
         return 0

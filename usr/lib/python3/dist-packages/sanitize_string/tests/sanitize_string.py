@@ -122,6 +122,45 @@ Arguments:
         ## The second line must still be waiting, unread.
         self.assertEqual(stdin_buf.read(), "second line\n")
 
+    def test_noblock_unclosed_tag_preserves_line_boundary(self) -> None:
+        """
+        In --no-block mode an unclosed HTML construct in one line must not eat
+        that line's trailing newline and splice the next line onto it. A splice
+        merges records (and lets a downstream per-line filter drop a merged
+        record whole), defeating line-by-line mode.
+        """
+
+        stdout_buf: TextIOWrapper = TextIOWrapper(
+            buffer=BytesIO(), encoding="utf-8", newline="\n"
+        )
+        stdin_buf: TextIOWrapper = TextIOWrapper(
+            buffer=BytesIO(), encoding="utf-8", newline="\n"
+        )
+        ## First line ends in an unclosed '<script'; the second must survive on
+        ## its OWN line.
+        stdin_buf.write("alpha <script\nbravo line\n")
+        stdin_buf.seek(0, 0)
+
+        with (
+            mock.patch.object(
+                sys, "argv", [self.argv0, "--no-block", "--", "nolimit"]
+            ),
+            mock.patch.object(sys, "stdin", stdin_buf),
+            mock.patch.object(sys, "stdout", stdout_buf),
+        ):
+            exit_code: int = sanitize_string_main()
+
+        stdout_buf.seek(0, 0)
+        out_lines: list[str] = stdout_buf.read().split("\n")
+        self.assertEqual(exit_code, 0)
+        ## The second record is its own output line, not fused onto the first
+        ## (a splice would yield a single "alpha ... bravo line" element).
+        self.assertIn("bravo line", out_lines)
+        self.assertFalse(
+            any("alpha" in line and "bravo" in line for line in out_lines),
+            f"records must not be spliced onto one line: {out_lines!r}",
+        )
+
     def test_broken_pipe(self) -> None:
         """
         Ensure a closed downstream ends the run cleanly rather than raising.
