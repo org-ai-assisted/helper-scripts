@@ -161,6 +161,49 @@ Arguments:
             f"records must not be spliced onto one line: {out_lines!r}",
         )
 
+    def test_noblock_delimiter_counts_against_max_length(self) -> None:
+        """
+        In --no-block mode the re-emitted line delimiter is an output character
+        and must be charged to max_length. A stream of newline-only (or short)
+        lines must not exceed the cap: each empty body subtracts 0, so without
+        counting the delimiter the budget would never be reached and the cap is
+        defeated unboundedly.
+        """
+
+        for untrusted_input, expected in (
+            ## Ten blank lines, cap 5 -> exactly 5 delimiters, no more.
+            ("\n" * 10, "\n\n\n\n\n"),
+            ## Short non-empty lines, cap 5 -> 3 bodies + 2 delimiters = 5.
+            ("a\n" * 7, "a\na\na"),
+        ):
+            stdout_buf: TextIOWrapper = TextIOWrapper(
+                buffer=BytesIO(), encoding="utf-8", newline="\n"
+            )
+            stdin_buf: TextIOWrapper = TextIOWrapper(
+                buffer=BytesIO(), encoding="utf-8", newline="\n"
+            )
+            stdin_buf.write(untrusted_input)
+            stdin_buf.seek(0, 0)
+
+            with (
+                mock.patch.object(
+                    sys, "argv", [self.argv0, "--no-block", "--", "5"]
+                ),
+                mock.patch.object(sys, "stdin", stdin_buf),
+                mock.patch.object(sys, "stdout", stdout_buf),
+            ):
+                exit_code: int = sanitize_string_main()
+
+            stdout_buf.seek(0, 0)
+            output: str = stdout_buf.read()
+            self.assertEqual(exit_code, 0)
+            self.assertLessEqual(
+                len(output),
+                5,
+                f"output {output!r} exceeds max_length for {untrusted_input!r}",
+            )
+            self.assertEqual(output, expected)
+
     def test_broken_pipe(self) -> None:
         """
         Ensure a closed downstream ends the run cleanly rather than raising.

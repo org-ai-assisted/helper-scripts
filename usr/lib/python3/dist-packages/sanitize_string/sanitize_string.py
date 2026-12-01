@@ -85,12 +85,20 @@ def sanitize_stdin_noblock(
                 sanitized_string = sanitized_string[:max_string_length]
                 max_string_length -= len(sanitized_string)
             sys.stdout.write(sanitized_string)
-            ## On a limit-truncated line, stop WITHOUT the delimiter (the line is
-            ## cut mid-content); otherwise restore the line delimiter.
+            ## Body alone exhausted the budget: stop WITHOUT the delimiter (the
+            ## line is cut mid-content).
             if max_string_length is not None and max_string_length <= 0:
                 sys.stdout.flush()
                 break
+            ## The re-emitted delimiter is an output character too; charge it to
+            ## the budget and stop once that is exhausted (delimiters included),
+            ## so a stream of newline-only / short lines cannot exceed max_length.
             sys.stdout.write(line_delimiter)
+            if max_string_length is not None:
+                max_string_length -= len(line_delimiter)
+                if max_string_length <= 0:
+                    sys.stdout.flush()
+                    break
             sys.stdout.flush()
         if append_newline:
             sys.stdout.write("\n")
