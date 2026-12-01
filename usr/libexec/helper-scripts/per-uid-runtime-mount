@@ -279,6 +279,10 @@ main() {
   fi
 
   ## Idempotent re-run within a login: our nosymfollow mount already present.
+  ## Exactly one mount can exist at this path -- the only mount() below is gated by
+  ## this check and the non-empty-dir refusal, so a second --mount returns here and
+  ## never stacks. findmnt therefore reports the single effective mount's options
+  ## (no bottom-of-stack ambiguity), so the nosymfollow substring match is exact.
   existing_options="$(findmnt --noheadings --output OPTIONS -- "${per_uid_dir}" 2>/dev/null || true)"
   case ",${existing_options}," in
     *,nosymfollow,*)
@@ -329,7 +333,16 @@ main() {
       ;;
   esac
 
-  ## Private propagation so the mount never leaks into another namespace.
+  ## Detach this mount from its propagation peer group: a peer mount namespace's
+  ## umount can no longer propagate back and tear down our spool, nor does our own
+  ## later umount/remount propagate outward. It runs AFTER the mount, so it does NOT
+  ## retract the mount's creation-time propagation into pre-existing shared peers
+  ## (e.g. a sandboxed service whose namespace is a slave of the host) -- accepted:
+  ## the tmpfs is 0700/uid-owned with nosymfollow, so a peer gains only a mount-table
+  ## entry, never access, exactly as systemd's own shared /run/user/<uid> behaves.
+  ## True non-propagation would require making /run/msgcollector ITSELF a private
+  ## mount, over-broadening /run; verified empirically that make-private cannot undo
+  ## a shared-parent mount's prior propagation.
   mount --make-private -- "${per_uid_dir}"
   printf '%s\n' "$0: INFO: '${per_uid_dir}' mounted nosymfollow." >&2
 }
