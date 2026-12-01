@@ -35,7 +35,7 @@ if test -f "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/check_runtime.b
 fi
 
 ## NOTE: br_add is not an HTML sanitization function. It only inserts
-## '<br />' tags at newlines. For HTML sanitization, use strip-markup or
+## '<br>' tags at newlines. For HTML sanitization, use strip-markup or
 ## sanitize-string from this repository instead.
 br_add() {
   local in out
@@ -51,7 +51,7 @@ br_add() {
     in="$(cat)"
   fi
 
-  out="${in//$'\n'/'<br />'$'\n'}"
+  out="${in//$'\n'/'<br>'$'\n'}"
   printf '%s\n' "${out}"
 }
 
@@ -566,7 +566,7 @@ string_bsh_tests() {
   run_function_displaytime_test "time: non-numeric" "not_a_number" "0 seconds"
 
   input_string=$'test1\ntest2'
-  expected_result=$'test1<br />\ntest2'
+  expected_result=$'test1<br>\ntest2'
 
   actual_result="$(br_add "${input_string}")"
   if ! [ "${expected_result}" = "${actual_result}" ]; then

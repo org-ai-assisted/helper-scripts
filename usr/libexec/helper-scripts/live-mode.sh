@@ -129,19 +129,19 @@ if [ "${live_state_str}" != 'persistent' ]; then
     live_status_detected_live_mode_environment_machine="iso-live"
     live_status_word_pretty="ISO"
     live_status_detected="true"
-    live_status_maybe_iso_live_message="<br/><u>This message can be safely ignored if only using this ISO to install to the hard drive.</u><br/>"
+    live_status_maybe_iso_live_message="<br><u>This message can be safely ignored if only using this ISO to install to the hard drive.</u><br>"
   elif [ "${live_mode_str}" = 'iso-live-semi-persistent' ] && [ "${live_state_str}" = 'semi-persistent-safe' ]; then
     live_status_detected_live_mode_environment_pretty="ISO Live (semi-persistent)"
     live_status_detected_live_mode_environment_machine="iso-live-semi-persistent"
     live_status_word_pretty="ISO"
     live_status_detected="true"
-    live_status_maybe_iso_live_message="<br/><u>This message can be safely ignored if only using this ISO to install to the hard drive.</u><br/>"
+    live_status_maybe_iso_live_message="<br><u>This message can be safely ignored if only using this ISO to install to the hard drive.</u><br>"
   elif [ "${live_mode_str}" = 'iso-live-semi-persistent' ] && [ "${live_state_str}" = 'semi-persistent-unsafe' ]; then
     live_status_detected_live_mode_environment_pretty="ISO Live (semi-persistent)"
     live_status_detected_live_mode_environment_machine="iso-live-semi-persistent-unsafe"
     live_status_word_pretty="ISO"
     live_status_detected="true"
-    live_status_maybe_iso_live_message="<br/><u>This message can be safely ignored if only using this ISO to install to the hard drive.</u><br/>"
+    live_status_maybe_iso_live_message="<br><u>This message can be safely ignored if only using this ISO to install to the hard drive.</u><br>"
   elif [ "${live_mode_str}" = 'grub-live' ] && [ "${live_state_str}" = 'live' ]; then
     live_status_detected_live_mode_environment_pretty="grub-live"
     live_status_detected_live_mode_environment_machine="grub-live"
