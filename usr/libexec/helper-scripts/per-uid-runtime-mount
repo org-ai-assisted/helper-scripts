@@ -76,7 +76,7 @@ main() {
   shopt -s shift_verbose
   export LC_ALL=C
 
-  local mode run_base uid_arg uid passwd_entry per_uid_dir existing_options effective_options
+  local mode run_base uid_arg uid passwd_entry resolved_name per_uid_dir existing_options effective_options
   local path_seen uid_seen
   mode=""
   run_base=""
@@ -177,17 +177,36 @@ main() {
       ;;
   esac
 
+  ## A leading '-' is refused up front so a --uid value can never be read as a
+  ## 'getent' option (e.g. '-i', '--service=files', which dump passwd rows).
+  case "${uid_arg}" in
+    -*)
+      printf '%s\n' "$0: ERROR: --uid '${uid_arg}' must not start with '-'." >&2
+      return 1
+      ;;
+  esac
+
   ## Resolve --uid to a numeric UID per the AMBIGUITY RULE (see header): an
   ## all-digit value is a numeric UID verbatim; any value with a non-digit is a
-  ## user name resolved via 'getent passwd' (field 3 = UID -- a simple field
-  ## split, not a passwd parser). Empty was already refused above.
+  ## user NAME resolved via 'getent passwd'. CAUTION: 'getent passwd KEY' is NOT
+  ## getpwnam -- glibc strtoul()'s the key and, if it fully converts (a leading
+  ## '+', leading whitespace, or a value > 2^32 that truncates), looks it up as a
+  ## UID, so a token like '+0' or ' 0' would otherwise resolve to an arbitrary
+  ## account. Guard by requiring the returned login name (field 1) to equal the
+  ## argument EXACTLY; field 3 is then the UID. A simple field split via head+cut,
+  ## not a passwd parser. Empty was already refused above.
   case "${uid_arg}" in
     *[!0-9]*)
       if ! passwd_entry="$(getent passwd "${uid_arg}")"; then
         printf '%s\n' "$0: ERROR: unknown user name '${uid_arg}'." >&2
         return 1
       fi
-      uid="$(printf '%s\n' "${passwd_entry}" | cut --delimiter=: --fields=3)"
+      resolved_name="$(printf '%s\n' "${passwd_entry}" | head --lines=1 | cut --delimiter=: --fields=1)"
+      if [ "${resolved_name}" != "${uid_arg}" ]; then
+        printf '%s\n' "$0: ERROR: '${uid_arg}' is not a user name (getent resolved it to '${resolved_name}')." >&2
+        return 1
+      fi
+      uid="$(printf '%s\n' "${passwd_entry}" | head --lines=1 | cut --delimiter=: --fields=3)"
       ;;
     *)
       uid="${uid_arg}"
