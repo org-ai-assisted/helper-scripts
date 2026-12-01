@@ -97,18 +97,10 @@ if [ "${FLOCKER-}" != "${0}" ]; then
   fi
 
   if test -o xtrace; then
-    ## REMINDER: mirrors xtrace.bsh's shellopts_with_xtrace, duplicated on
-    ## purpose so lockfile stays dependency-free (it runs before/without the
-    ## sourced helpers). Drift risk: keep the two copies in sync.
-    case ":${SHELLOPTS-}:" in
-      *:xtrace:*)
-        flocker_shellopts="${SHELLOPTS-}"
-        ;;
-      *)
-        flocker_shellopts="${SHELLOPTS-}:xtrace"
-        ;;
-    esac
-    exec env SHELLOPTS="${flocker_shellopts}" FLOCKER="${0}" flock --conflict-exit-code 75 --close --exclusive --nonblock "${flocker_lockfile}" "${0}" "${@}"
+    ## Source only under xtrace: keeps the normal lock path dependency-free.
+    # shellcheck source=./xtrace.bsh
+    source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/xtrace.bsh
+    exec env SHELLOPTS="$(shellopts_with_xtrace)" FLOCKER="${0}" flock --conflict-exit-code 75 --close --exclusive --nonblock "${flocker_lockfile}" "${0}" "${@}"
   else
     exec env FLOCKER="${0}" flock --conflict-exit-code 75 --close --exclusive --nonblock "${flocker_lockfile}" "${0}" "${@}"
   fi
