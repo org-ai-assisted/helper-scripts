@@ -4,16 +4,26 @@
 ## See the file COPYING for copying conditions.
 
 ## Provision a per-user runtime directory (<base>/<uid>) under a ROOT-OWNED base
-## (e.g. /run/msgcollector, /run/flocker). Generic primitive, run as root. One
-## verb is REQUIRED (no implicit default):
+## (e.g. /run/msgcollector, /run/flocker). Generic primitive, run as root.
+##
+## Usage: per-uid-runtime-mount <verb> --path /run/<name> --uid <uid|username>
+## Options are explicit and order-independent. One verb is REQUIRED (no implicit
+## default); --path and --uid are both REQUIRED.
 ##   --mount       create the dirs and mount a private nosymfollow tmpfs over the
 ##                 per-uid dir. The session path -- from a user-runtime-dir@.service
-##                 ExecStartPost drop-in with %i (the uid) as the last argument.
+##                 ExecStartPost drop-in with %i (the uid) as --uid.
 ##   --mkdir-only  create the dirs ONLY (root-owned base + user-owned per-uid), NO
 ##                 mount. For a chroot / image-build context where a tmpfs mount is
 ##                 unwanted or non-functional; yields the degraded (plain) dir that
 ##                 a caller's own owner/symlink guard still accepts.
 ##   --umount      tear down the per-uid mount + dir (ExecStopPost, at logout).
+##   --path <p>    the ROOT-OWNED base: a single component directly under /run.
+##   --uid <v>     the target user. AMBIGUITY RULE: an all-digit value is ALWAYS a
+##                 numeric UID, used verbatim (never a name lookup), so the systemd
+##                 %i path is unchanged in meaning; any value with a non-digit is a
+##                 USERNAME, resolved to its UID via 'getent passwd'. A user whose
+##                 name is entirely digits therefore cannot be named here -- pass
+##                 its numeric UID (adduser/useradd reject all-numeric names).
 ## - nosymfollow: the kernel refuses to follow any symlink on the mount, closing
 ##   the symlink confused-deputy read and write-redirect for all processes (a
 ##   FIFO is not a symlink, so legit FIFOs on the mount still work).
@@ -66,46 +76,129 @@ main() {
   shopt -s shift_verbose
   export LC_ALL=C
 
-  local mode run_base uid per_uid_dir existing_options effective_options
-  ## One verb is REQUIRED -- no implicit default, so neither action is the bare case.
-  case "${1:-}" in
-    --mount)
-      mode="mount"
-      ;;
-    --mkdir-only)
-      mode="mkdir-only"
-      ;;
-    --umount)
-      mode="umount"
-      ;;
-    *)
-      printf '%s\n' "$0: ERROR: first argument must be --mount, --mkdir-only or --umount, got '${1:-}'." >&2
-      return 1
-      ;;
-  esac
-  shift
-  run_base="${1:-}"
-  uid="${2:-}"
+  local mode run_base uid_arg uid passwd_entry per_uid_dir existing_options effective_options
+  local path_seen uid_seen
+  mode=""
+  run_base=""
+  uid_arg=""
+  path_seen=""
+  uid_seen=""
+
+  ## Explicit named options, order-independent. One verb is REQUIRED (no implicit
+  ## default); each option consumes exactly its own argument, so a missing
+  ## option-argument, an unknown argument, a repeated option, or a missing verb is
+  ## a loud error rather than a silent misparse.
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --mount|--mkdir-only|--umount)
+        if [ -n "${mode}" ]; then
+          printf '%s\n' "$0: ERROR: only one verb (--mount, --mkdir-only or --umount) allowed." >&2
+          return 1
+        fi
+        mode="${1#--}"
+        shift
+        ;;
+      --path)
+        if [ "$#" -lt 2 ]; then
+          printf '%s\n' "$0: ERROR: --path requires an argument." >&2
+          return 1
+        fi
+        if [ -n "${path_seen}" ]; then
+          printf '%s\n' "$0: ERROR: --path given more than once." >&2
+          return 1
+        fi
+        path_seen="yes"
+        run_base="$2"
+        shift 2
+        ;;
+      --path=*)
+        if [ -n "${path_seen}" ]; then
+          printf '%s\n' "$0: ERROR: --path given more than once." >&2
+          return 1
+        fi
+        path_seen="yes"
+        run_base="${1#--path=}"
+        shift
+        ;;
+      --uid)
+        if [ "$#" -lt 2 ]; then
+          printf '%s\n' "$0: ERROR: --uid requires an argument." >&2
+          return 1
+        fi
+        if [ -n "${uid_seen}" ]; then
+          printf '%s\n' "$0: ERROR: --uid given more than once." >&2
+          return 1
+        fi
+        uid_seen="yes"
+        uid_arg="$2"
+        shift 2
+        ;;
+      --uid=*)
+        if [ -n "${uid_seen}" ]; then
+          printf '%s\n' "$0: ERROR: --uid given more than once." >&2
+          return 1
+        fi
+        uid_seen="yes"
+        uid_arg="${1#--uid=}"
+        shift
+        ;;
+      *)
+        printf '%s\n' "$0: ERROR: unknown or unexpected argument '$1'." >&2
+        return 1
+        ;;
+    esac
+  done
+
+  if [ -z "${mode}" ]; then
+    printf '%s\n' "$0: ERROR: a verb is required: --mount, --mkdir-only or --umount." >&2
+    return 1
+  fi
+  if [ -z "${path_seen}" ]; then
+    printf '%s\n' "$0: ERROR: --path <base> is required." >&2
+    return 1
+  fi
+  if [ -z "${uid_seen}" ]; then
+    printf '%s\n' "$0: ERROR: --uid <uid|username> is required." >&2
+    return 1
+  fi
 
   ## The base must be an absolute, single-component path directly under /run so a
   ## caller cannot steer the mount outside the intended root-owned namespace.
   case "${run_base}" in
     /run/*/*|*/.*|'')
-      printf '%s\n' "$0: ERROR: base must be /run/<name>, got '${run_base}'." >&2
+      printf '%s\n' "$0: ERROR: --path must be /run/<name>, got '${run_base}'." >&2
       return 1
       ;;
     /run/*)
       ;;
     *)
-      printf '%s\n' "$0: ERROR: base must be /run/<name>, got '${run_base}'." >&2
+      printf '%s\n' "$0: ERROR: --path must be /run/<name>, got '${run_base}'." >&2
       return 1
       ;;
   esac
 
-  ## The unit passes %i (the uid); require numeric before it reaches a mount path.
+  ## Resolve --uid to a numeric UID per the AMBIGUITY RULE (see header): an
+  ## all-digit value is a numeric UID verbatim; any value with a non-digit is a
+  ## user name resolved via 'getent passwd' (field 3 = UID -- a simple field
+  ## split, not a passwd parser). Empty was already refused above.
+  case "${uid_arg}" in
+    *[!0-9]*)
+      if ! passwd_entry="$(getent passwd "${uid_arg}")"; then
+        printf '%s\n' "$0: ERROR: unknown user name '${uid_arg}'." >&2
+        return 1
+      fi
+      uid="$(printf '%s\n' "${passwd_entry}" | cut --delimiter=: --fields=3)"
+      ;;
+    *)
+      uid="${uid_arg}"
+      ;;
+  esac
+
+  ## The resolved value must be a non-empty numeric UID before it reaches a mount
+  ## path or an install --owner.
   case "${uid}" in
     ''|*[!0-9]*)
-      printf '%s\n' "$0: ERROR: requires a numeric uid, got '${uid}'." >&2
+      printf '%s\n' "$0: ERROR: could not resolve '${uid_arg}' to a numeric uid." >&2
       return 1
       ;;
   esac
