@@ -97,7 +97,11 @@ if [ "${FLOCKER-}" != "${0}" ]; then
   fi
 
   if test -o xtrace; then
-    ## Source only under xtrace: keeps the normal lock path dependency-free.
+    ## shellopts_with_xtrace dedups ':xtrace' for the re-exec. Sourced in-branch
+    ## so the common (non-xtrace) lock path stays dependency-free. Safe to source:
+    ## xtrace.bsh is a co-installed sibling, and the dist-installer-cli standalone
+    ## inlines it (build-dist-installer-cli), so the function is always defined
+    ## wherever lockfile.sh runs.
     # shellcheck source=./xtrace.bsh
     source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/xtrace.bsh
     exec env SHELLOPTS="$(shellopts_with_xtrace)" FLOCKER="${0}" flock --conflict-exit-code 75 --close --exclusive --nonblock "${flocker_lockfile}" "${0}" "${@}"
