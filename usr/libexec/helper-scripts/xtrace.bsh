@@ -79,7 +79,9 @@ shellopts_with_xtrace() {
          printf -v shellopts_with_xtrace_out '%s' "${SHELLOPTS-}"
          ;;
       *)
-         printf -v shellopts_with_xtrace_out '%s' "${SHELLOPTS-}:xtrace"
+         ## ':+' so an empty/unset SHELLOPTS yields 'xtrace', not ':xtrace' (a
+         ## leading colon is an empty option token -> 'bash: : invalid option name').
+         printf -v shellopts_with_xtrace_out '%s' "${SHELLOPTS:+${SHELLOPTS}:}xtrace"
          ;;
    esac
 }
