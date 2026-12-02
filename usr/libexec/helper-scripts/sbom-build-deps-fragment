@@ -1,0 +1,145 @@
+#!/usr/bin/python3 -Bsu
+
+## Emit ONE CycloneDX fragment of the BUILD dependencies of the derivative
+## packages installed in an image, as scope=excluded components, for
+## sbom-fragment-merge to merge into the image SBOM.
+##
+## Source: each built package's '.buildinfo' Installed-Build-Depends (the full
+## versioned build-chroot closure) in DISTDIR. Scoped to the packages actually
+## installed in the image (the chroot dpkg status DB), so an unrelated build in a
+## shared DISTDIR does not inflate the image SBOM. Deduped across packages.
+##
+## Purls are UNQUALIFIED (pkg:deb/debian/<name>@<version>, no ?arch=&distro=): a
+## build dep is marked only by scope=excluded + a '#build-depends' bom-ref.
+## sbom-fragment-merge die()s on a duplicate purl, and debsbom qualifies its
+## runtime purls, so an unqualified build-dep purl is always a distinct string --
+## even for a package that is both installed at runtime and a build dep. Do NOT
+## add qualifiers: that would collide with the runtime purl and abort the merge.
+
+from __future__ import annotations
+
+import argparse
+import glob
+import json
+import os
+import sys
+from typing import Dict, List, NoReturn, Optional, Set, Tuple
+
+from debian import deb822
+from debian.deb822 import PkgRelation
+from packageurl import PackageURL
+
+Component = Dict[str, str]
+
+
+def die(message: str) -> NoReturn:
+    print(f"sbom-build-deps-fragment: {message}", file=sys.stderr)
+    raise SystemExit(1)
+
+
+def installed_binary_names(dpkg_status_path: str) -> Set[str]:
+    """Binary package names in state 'installed' from a dpkg status DB."""
+    names: Set[str] = set()
+    with open(dpkg_status_path, encoding="utf-8") as handle:
+        for para in deb822.Packages.iter_paragraphs(handle):
+            ## 'Status' is e.g. 'install ok installed'; the last word is the
+            ## actual state. 'config-files' / 'half-installed' are NOT installed.
+            if para.get("Status", "").split()[-1:] == ["installed"]:
+                names.add(para["Package"])
+    return names
+
+
+def parse_buildinfo(
+    buildinfo_path: str,
+) -> Tuple[Set[str], List[Tuple[str, Optional[str]]]]:
+    """(binaries this build produced, [(build-dep name, exact version)])."""
+    with open(buildinfo_path, encoding="utf-8") as handle:
+        info = deb822.Deb822(handle)
+    produced = set((info.get("Binary") or "").split())
+    deps: List[Tuple[str, Optional[str]]] = []
+    ## PkgRelation parses the Debian relationship grammar -- never a hand parser.
+    for group in PkgRelation.parse_relations(info.get("Installed-Build-Depends", "")):
+        for relation in group:
+            version_field = relation.get("version")
+            version = version_field[1] if version_field else None
+            deps.append((relation["name"], version))
+    return produced, deps
+
+
+def build_dep_component(name: str, version: Optional[str]) -> Component:
+    purl = PackageURL(
+        type="deb", namespace="debian", name=name, version=version
+    ).to_string()
+    component: Component = {
+        "type": "library",
+        "name": name,
+        "bom-ref": f"{purl}#build-depends",
+        "purl": purl,
+        "scope": "excluded",
+    }
+    if version is not None:
+        component["version"] = version
+    return component
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Emit a CycloneDX scope=excluded build-dependency fragment."
+    )
+    parser.add_argument(
+        "--distdir", required=True, help="directory holding the built '*.buildinfo'"
+    )
+    parser.add_argument(
+        "--dpkg-status",
+        required=True,
+        help="the image's dpkg status DB (var/lib/dpkg/status) for install scoping",
+    )
+    parser.add_argument("--out", required=True, help="fragment output path")
+    parser.add_argument(
+        "--require-nonempty",
+        action="store_true",
+        help="exit non-zero if no build-dep components are produced",
+    )
+    args = parser.parse_args()
+
+    installed = installed_binary_names(args.dpkg_status)
+
+    ## Dedup by purl: the same build dep recurs across packages' closures.
+    by_purl: Dict[str, Component] = {}
+    for buildinfo_path in sorted(glob.glob(os.path.join(args.distdir, "*.buildinfo"))):
+        produced, deps = parse_buildinfo(buildinfo_path)
+        ## Only include a build's deps when one of its binaries is installed in
+        ## this image -- scopes the fragment to the image's own built packages.
+        if not produced & installed:
+            continue
+        for name, version in deps:
+            component = build_dep_component(name, version)
+            by_purl[component["purl"]] = component
+
+    components = sorted(by_purl.values(), key=lambda component: component["bom-ref"])
+    if args.require_nonempty and not components:
+        die(
+            "no build-dependency components found -- no installed package has a "
+            f"'.buildinfo' in '{args.distdir}'"
+        )
+
+    fragment = {
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.6",
+        "components": components,
+    }
+    ## Atomic write so a reader never sees a partial fragment.
+    tmp_path = f"{args.out}.tmp"
+    with open(tmp_path, "w", encoding="utf-8") as handle:
+        json.dump(fragment, handle, indent=2, sort_keys=True)
+        handle.write("\n")
+    os.replace(tmp_path, args.out)
+    print(
+        f"sbom-build-deps-fragment: wrote {len(components)} build-dep component(s) "
+        f"to '{args.out}'",
+        file=sys.stderr,
+    )
+
+
+if __name__ == "__main__":
+    main()
