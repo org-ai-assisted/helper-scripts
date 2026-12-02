@@ -6,17 +6,23 @@
 ##
 ## Source: each built package's '.buildinfo' Installed-Build-Depends (the full
 ## versioned build-chroot closure) in DISTDIR. Scoped to the packages actually
-## installed in the image (the chroot dpkg status DB), matched by name AND version
-## AND architecture, so a stale or foreign-arch '.buildinfo' left in a shared
+## installed in the image (the chroot dpkg status DB), matched on the artifacts the
+## build REALLY produced -- the name+version+arch parsed from the '.buildinfo'
+## Checksums '.deb'/'.udeb' filenames, NOT the Binary x Architecture cross-product
+## (Binary lists every debian/control stanza incl. ones not built; Architecture is
+## the build-wide union), so a stale or foreign-arch '.buildinfo' left in a shared
 ## DISTDIR cache does not contaminate the image SBOM. Deduped across packages.
 ##
-## Purls are UNQUALIFIED (pkg:deb/debian/<name>@<version>, no distro qualifier): a
-## build dep is marked only by scope=excluded + a '#build-depends' bom-ref.
-## sbom-fragment-merge die()s on a duplicate purl, and debsbom qualifies its
-## runtime purls with BOTH ?arch= and ?distro=, so an unqualified build-dep purl is
-## always a distinct string -- even for a package that is both installed at runtime
-## and a build dep. A multiarch build dep (e.g. 'libc6:i386') carries only ?arch= to
-## stay distinct from the native one; still distinct from debsbom's arch+distro.
+## Purls are UNQUALIFIED: pkg:deb/debian/<name>@<version>, no ?arch= and no ?distro=.
+## sbom-fragment-merge die()s on a duplicate purl, and debsbom ALWAYS qualifies its
+## runtime purls with ?arch= (arch comes from the binary's Architecture; ?distro= is
+## added only when apt codename data is present, which our build does not supply), so
+## a bare build-dep purl is always a distinct string from debsbom's runtime purl --
+## even for a package that is both installed at runtime and a build dep. Adding ?arch=
+## would instead make a foreign-arch build dep (e.g. 'libc6:i386') COLLIDE with
+## debsbom's ?arch=i386 runtime purl and abort the merge, so the multiarch qualifier
+## is intentionally dropped: 'libc6' and 'libc6:i386' dedup to one excluded component
+## (build-supply-chain provenance, not a per-arch artifact inventory).
 
 from __future__ import annotations
 
@@ -26,7 +32,7 @@ import json
 import os
 import sys
 import tempfile
-from typing import Dict, List, Optional, Set, Tuple
+from typing import Dict, Optional, Set, Tuple
 
 from debian import deb822
 from debian.deb822 import PkgRelation
@@ -35,8 +41,8 @@ from packageurl import PackageURL
 Component = Dict[str, str]
 ## (version, architecture) identities of an installed binary package.
 InstalledIdentities = Dict[str, Set[Tuple[Optional[str], Optional[str]]]]
-## (build-dep name, multiarch qualifier or None, exact version or None).
-BuildDep = Tuple[str, Optional[str], Optional[str]]
+## (name, version, arch) of one artifact a build produced.
+Artifact = Tuple[str, str, str]
 
 
 def installed_packages(dpkg_status_path: str) -> InstalledIdentities:
@@ -54,24 +60,59 @@ def installed_packages(dpkg_status_path: str) -> InstalledIdentities:
     return installed
 
 
+def strip_epoch(version: Optional[str]) -> Optional[str]:
+    """A '.deb' filename omits the epoch; dpkg status keeps it. Compare without."""
+    if version is None:
+        return None
+    return version.split(":", 1)[1] if ":" in version else version
+
+
+def produced_artifacts(info: deb822.Deb822) -> Set[Artifact]:
+    """{(name, version, arch)} this build REALLY produced, from the Checksums
+    '.deb'/'.udeb' filenames (each is one artifact's exact name_version_arch, epoch
+    stripped). Authoritative where Binary x Architecture is not: Binary lists control
+    stanzas that may not have been built, and a per-binary 'dpkg-gencontrol -v'
+    override is reflected in the filename but not the build-wide Version header."""
+    for field in ("Checksums-Sha256", "Checksums-Sha1"):
+        raw = info.get(field)
+        if not raw:
+            continue
+        artifacts: Set[Artifact] = set()
+        for line in raw.splitlines():
+            parts = line.split()
+            if not parts:
+                continue
+            filename = parts[-1]
+            if not filename.endswith((".deb", ".udeb")):
+                continue
+            ## '<name>_<version>_<arch>.deb' -- none of the three contain '_'.
+            stem = filename.rsplit(".", 1)[0]
+            bits = stem.split("_")
+            if len(bits) != 3:
+                continue
+            artifacts.add((bits[0], bits[1], bits[2]))
+        ## Sha256 is authoritative; do not also fold in the Sha1 duplicates.
+        return artifacts
+    return set()
+
+
 def buildinfo_is_installed(info: deb822.Deb822, installed: InstalledIdentities) -> bool:
-    """True if a binary this build produced is installed at this build's exact
-    version and an architecture this build emitted -- so a stale (wrong-version)
-    or foreign-arch '.buildinfo' in a shared DISTDIR is not mistaken for this image's
-    provenance."""
-    version = info.get("Version")
-    build_archs = set(info.get("Architecture", "").split())
-    for name in (info.get("Binary") or "").split():
+    """True iff an artifact this build produced is installed in the image at the SAME
+    version and architecture -- so a stale (wrong-version), foreign-arch, or
+    not-actually-built '.buildinfo' in a shared DISTDIR is not mistaken for this
+    image's provenance."""
+    for name, version, arch in produced_artifacts(info):
         for installed_version, installed_arch in installed.get(name, set()):
-            if installed_version == version and installed_arch in build_archs:
+            if strip_epoch(installed_version) == version and installed_arch == arch:
                 return True
     return False
 
 
-def parse_build_depends(info: deb822.Deb822) -> List[BuildDep]:
-    """(name, archqual, exact version) from a '.buildinfo' Installed-Build-Depends.
-    PkgRelation parses the Debian relationship grammar -- never a hand parser."""
-    deps: List[BuildDep] = []
+def parse_build_depends(info: deb822.Deb822) -> Set[Tuple[str, Optional[str]]]:
+    """{(name, exact version)} from a '.buildinfo' Installed-Build-Depends.
+    PkgRelation parses the Debian relationship grammar -- never a hand parser. The
+    multiarch archqual is intentionally ignored (see the module header on purls)."""
+    deps: Set[Tuple[str, Optional[str]]] = set()
     for group in PkgRelation.parse_relations(info.get("Installed-Build-Depends", "")):
         for relation in group:
             ## An empty field or a trailing comma yields a name-less relation;
@@ -80,22 +121,15 @@ def parse_build_depends(info: deb822.Deb822) -> List[BuildDep]:
             if not name:
                 continue
             version_field = relation.get("version")
-            version = version_field[1] if version_field else None
-            deps.append((name, relation.get("archqual"), version))
+            deps.add((name, version_field[1] if version_field else None))
     return deps
 
 
-def build_dep_component(
-    name: str, archqual: Optional[str], version: Optional[str]
-) -> Component:
-    ## Only a foreign-arch multiarch dep carries ?arch=; a native dep stays bare.
-    qualifiers = {"arch": archqual} if archqual else {}
+def build_dep_component(name: str, version: Optional[str]) -> Component:
+    ## Bare purl -- no ?arch=/?distro= (see the module header): always distinct from
+    ## debsbom's always-arch-qualified runtime purl, so the merge never die()s.
     purl = PackageURL(
-        type="deb",
-        namespace="debian",
-        name=name,
-        version=version,
-        qualifiers=qualifiers,
+        type="deb", namespace="debian", name=name, version=version
     ).to_string()
     component: Component = {
         "type": "library",
@@ -138,12 +172,11 @@ def main() -> None:
     for buildinfo_path in sorted(glob.glob(pattern)):
         with open(buildinfo_path, encoding="utf-8") as handle:
             info = deb822.Deb822(handle)
-        ## Only include a build whose binary is installed in THIS image at the
-        ## exact version + arch -- scopes the fragment to the image's own packages.
+        ## Scope to builds whose own artifact is installed in THIS image.
         if not buildinfo_is_installed(info, installed):
             continue
-        for name, archqual, version in parse_build_depends(info):
-            component = build_dep_component(name, archqual, version)
+        for name, version in parse_build_depends(info):
+            component = build_dep_component(name, version)
             by_purl[component["purl"]] = component
 
     components = sorted(by_purl.values(), key=lambda component: component["bom-ref"])
@@ -161,18 +194,24 @@ def main() -> None:
         "specVersion": "1.6",
         "components": components,
     }
-    ## The fragment may be the first file under fragments.d; create it.
+    ## The fragment may be the first file under fragments.d; create it. This writes
+    ## into an image rootfs WE built from trusted packages; it is not hardened against
+    ## a malicious package that planted a directory symlink under the output path
+    ## (out of scope -- our build ships '/usr/share/sbom/fragments.d' as a real dir).
     out_dir = os.path.dirname(args.out) or "."
     os.makedirs(out_dir, exist_ok=True)
-    ## mkstemp: O_CREAT|O_EXCL|unique name -- never follows a symlink planted at a
-    ## predictable '<out>.tmp' (this runs as root writing into a chroot, where an
-    ## absolute symlink would escape to the host) and never races a concurrent run.
+    ## mkstemp: O_CREAT|O_EXCL|unique name -- never opens a symlink planted at a
+    ## predictable '<out>.tmp', never races a concurrent run.
     fd, tmp_path = tempfile.mkstemp(dir=out_dir, prefix=".build-deps-", suffix=".tmp")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             json.dump(fragment, handle, indent=2, sort_keys=True)
             handle.write("\n")
-        os.chmod(tmp_path, 0o644)
+            handle.flush()
+            ## fchmod by descriptor, not chmod by path: no unlink+symlink TOCTOU
+            ## between create and mode change (the fragment is world-readable in
+            ## the image).
+            os.fchmod(handle.fileno(), 0o644)
         os.replace(tmp_path, args.out)
     except BaseException:
         ## Do not leave the temp file behind on any failure.
