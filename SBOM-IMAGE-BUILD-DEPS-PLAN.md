@@ -50,11 +50,18 @@ No reprepro-repo tracking changes, no bind-mount of the repo for this purpose.
     library debsbom uses -- NO new parser).
   - Union across packages, DEDUP by purl, emit ONE CycloneDX fragment
     `build-deps.cdx.json`.
-- Each build dep is a deb component matching debsbom's purl EXACTLY (finding #4):
-  `pkg:deb/debian/<name>@<exact-version>?arch=<arch>&distro=<distro>`, bom-ref
-  `<purl>#build-depends`, `scope=excluded`, type `library`. (A bare
-  `pkg:deb/debian/<n>@<v>` purl would mis-key against debsbom's qualified runtime
-  purls and could trip the merge's duplicate/`die()` path.)
+- Each build dep is a deb component with an UNQUALIFIED purl
+  `pkg:deb/debian/<name>@<exact-version>` (NO `?arch=&distro=` qualifiers), bom-ref
+  `<purl>#build-depends`, `scope=excluded`, type `library` -- the SAME shape the
+  source layer already uses (`sbom-cyclonedx.py:28-34`; reuse that pattern).
+- WHY unqualified (finding #4, verified against the merge): `sbom-fragment-merge`
+  `die()`s on any duplicate `purl` (`sbom-fragment-merge:131-133`). debsbom QUALIFIES
+  its runtime purls (`?arch=&distro=`), so an unqualified build-dep purl is always a
+  DISTINCT string -- even for a package that is BOTH installed-at-runtime and a build
+  dep -- and the merge never sees a duplicate. Do NOT "correct" the build-dep purl to
+  add debsbom's qualifiers: that makes it match the runtime purl and the merge dies.
+  (Confirm debsbom always qualifies; if a bare runtime purl is ever possible, add a
+  distinct `#build-depends` purl subpath rather than qualifiers.)
 - Reproducible: components sorted, deterministic refs (same discipline as
   `sbom-cyclonedx.py`/`derivative-sbom`).
 
@@ -104,9 +111,10 @@ No reprepro-repo tracking changes, no bind-mount of the repo for this purpose.
   dpkg set (section 2).
 - #3 MED (enforcement decoupled from whether local packages were built): ADDRESSED --
   gate on built-packages-exist AND redistributable (section 4).
-- #4 LOW (purl qualifiers load-bearing for merge): ADOPTED -- emit debsbom-format
-  qualified purls (section 1); `sbom-fragment-merge` `die()`s on mismatched/duplicate
-  purls, so this is mandatory, not cosmetic.
+- #4 LOW (purl qualifiers load-bearing for merge): ADOPTED as the reviewer meant it
+  -- keep build-dep purls UNQUALIFIED (distinct from debsbom's qualified runtime
+  purls) so `sbom-fragment-merge` never sees a duplicate; do NOT add qualifiers (that
+  triggers the `die()`). Section 1.
 - #5 LOW (fail-closed idiom contradicts `15_redistributable.bsh`): ADDRESSED --
   mirror the real guard idiom (section 4).
 - #6 NOTE (surprisingarch/wrapper premise unverifiable): RESOLVED -- verified
