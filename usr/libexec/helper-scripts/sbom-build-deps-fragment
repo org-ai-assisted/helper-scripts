@@ -212,6 +212,7 @@ def main() -> None:
         try:
             os.unlink(stale)
         except FileNotFoundError:
+            ## already gone -- nothing to reclaim
             pass
     ## mkstemp: O_CREAT|O_EXCL|unique name -- never opens a symlink planted at a
     ## predictable '<out>.tmp', never races a concurrent run.
@@ -231,6 +232,7 @@ def main() -> None:
         try:
             os.unlink(tmp_path)
         except FileNotFoundError:
+            ## os.replace already consumed it -- nothing to clean up
             pass
         raise
     print(
