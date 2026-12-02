@@ -128,6 +128,10 @@ def main() -> None:
         "specVersion": "1.6",
         "components": components,
     }
+    ## The fragment may be the first file under fragments.d; create it.
+    out_dir = os.path.dirname(args.out)
+    if out_dir:
+        os.makedirs(out_dir, exist_ok=True)
     ## Atomic write so a reader never sees a partial fragment.
     tmp_path = f"{args.out}.tmp"
     with open(tmp_path, "w", encoding="utf-8") as handle:
