@@ -13,6 +13,12 @@
 ## the build-wide union), so a stale or foreign-arch '.buildinfo' left in a shared
 ## DISTDIR cache does not contaminate the image SBOM. Deduped across packages.
 ##
+## Scoping assumes a SINGLE build-host architecture per DISTDIR (derivative-maker
+## builds every package on one host): an 'Architecture: all' package's '.buildinfo'
+## carries 'Architecture: all' on every build host, so two same-version arch-all
+## builds from DIFFERENT host arches in one DISTDIR would not be told apart. That
+## does not arise here, so Build-Architecture is deliberately not matched.
+##
 ## Purls are UNQUALIFIED: pkg:deb/debian/<name>@<version>, no ?arch= and no ?distro=.
 ## sbom-fragment-merge die()s on a duplicate purl, and debsbom ALWAYS qualifies its
 ## runtime purls with ?arch= (arch comes from the binary's Architecture; ?distro= is
@@ -200,6 +206,13 @@ def main() -> None:
     ## (out of scope -- our build ships '/usr/share/sbom/fragments.d' as a real dir).
     out_dir = os.path.dirname(args.out) or "."
     os.makedirs(out_dir, exist_ok=True)
+    ## Reclaim a stray temp file an abnormally-terminated prior run (SIGKILL, power
+    ## loss) left behind, so a reused rootfs never ships an orphaned partial fragment.
+    for stale in glob.glob(os.path.join(glob.escape(out_dir), ".build-deps-*.tmp")):
+        try:
+            os.unlink(stale)
+        except FileNotFoundError:
+            pass
     ## mkstemp: O_CREAT|O_EXCL|unique name -- never opens a symlink planted at a
     ## predictable '<out>.tmp', never races a concurrent run.
     fd, tmp_path = tempfile.mkstemp(dir=out_dir, prefix=".build-deps-", suffix=".tmp")
