@@ -6,15 +6,17 @@
 ##
 ## Source: each built package's '.buildinfo' Installed-Build-Depends (the full
 ## versioned build-chroot closure) in DISTDIR. Scoped to the packages actually
-## installed in the image (the chroot dpkg status DB), so an unrelated build in a
-## shared DISTDIR does not inflate the image SBOM. Deduped across packages.
+## installed in the image (the chroot dpkg status DB), matched by name AND version
+## AND architecture, so a stale or foreign-arch '.buildinfo' left in a shared
+## DISTDIR cache does not contaminate the image SBOM. Deduped across packages.
 ##
-## Purls are UNQUALIFIED (pkg:deb/debian/<name>@<version>, no ?arch=&distro=): a
+## Purls are UNQUALIFIED (pkg:deb/debian/<name>@<version>, no distro qualifier): a
 ## build dep is marked only by scope=excluded + a '#build-depends' bom-ref.
 ## sbom-fragment-merge die()s on a duplicate purl, and debsbom qualifies its
-## runtime purls, so an unqualified build-dep purl is always a distinct string --
-## even for a package that is both installed at runtime and a build dep. Do NOT
-## add qualifiers: that would collide with the runtime purl and abort the merge.
+## runtime purls with BOTH ?arch= and ?distro=, so an unqualified build-dep purl is
+## always a distinct string -- even for a package that is both installed at runtime
+## and a build dep. A multiarch build dep (e.g. 'libc6:i386') carries only ?arch= to
+## stay distinct from the native one; still distinct from debsbom's arch+distro.
 
 from __future__ import annotations
 
@@ -23,52 +25,77 @@ import glob
 import json
 import os
 import sys
-from typing import Dict, List, NoReturn, Optional, Set, Tuple
+import tempfile
+from typing import Dict, List, Optional, Set, Tuple
 
 from debian import deb822
 from debian.deb822 import PkgRelation
 from packageurl import PackageURL
 
 Component = Dict[str, str]
+## (version, architecture) identities of an installed binary package.
+InstalledIdentities = Dict[str, Set[Tuple[Optional[str], Optional[str]]]]
+## (build-dep name, multiarch qualifier or None, exact version or None).
+BuildDep = Tuple[str, Optional[str], Optional[str]]
 
 
-def die(message: str) -> NoReturn:
-    print(f"sbom-build-deps-fragment: {message}", file=sys.stderr)
-    raise SystemExit(1)
-
-
-def installed_binary_names(dpkg_status_path: str) -> Set[str]:
-    """Binary package names in state 'installed' from a dpkg status DB."""
-    names: Set[str] = set()
+def installed_packages(dpkg_status_path: str) -> InstalledIdentities:
+    """{name: {(version, arch)}} for packages in dpkg state 'installed'."""
+    installed: InstalledIdentities = {}
     with open(dpkg_status_path, encoding="utf-8") as handle:
         for para in deb822.Packages.iter_paragraphs(handle):
             ## 'Status' is e.g. 'install ok installed'; the last word is the
             ## actual state. 'config-files' / 'half-installed' are NOT installed.
-            if para.get("Status", "").split()[-1:] == ["installed"]:
-                names.add(para["Package"])
-    return names
+            if para.get("Status", "").split()[-1:] != ["installed"]:
+                continue
+            installed.setdefault(para["Package"], set()).add(
+                (para.get("Version"), para.get("Architecture"))
+            )
+    return installed
 
 
-def parse_buildinfo(
-    buildinfo_path: str,
-) -> Tuple[Set[str], List[Tuple[str, Optional[str]]]]:
-    """(binaries this build produced, [(build-dep name, exact version)])."""
-    with open(buildinfo_path, encoding="utf-8") as handle:
-        info = deb822.Deb822(handle)
-    produced = set((info.get("Binary") or "").split())
-    deps: List[Tuple[str, Optional[str]]] = []
-    ## PkgRelation parses the Debian relationship grammar -- never a hand parser.
+def buildinfo_is_installed(info: deb822.Deb822, installed: InstalledIdentities) -> bool:
+    """True if a binary this build produced is installed at this build's exact
+    version and an architecture this build emitted -- so a stale (wrong-version)
+    or foreign-arch '.buildinfo' in a shared DISTDIR is not mistaken for this image's
+    provenance."""
+    version = info.get("Version")
+    build_archs = set(info.get("Architecture", "").split())
+    for name in (info.get("Binary") or "").split():
+        for installed_version, installed_arch in installed.get(name, set()):
+            if installed_version == version and installed_arch in build_archs:
+                return True
+    return False
+
+
+def parse_build_depends(info: deb822.Deb822) -> List[BuildDep]:
+    """(name, archqual, exact version) from a '.buildinfo' Installed-Build-Depends.
+    PkgRelation parses the Debian relationship grammar -- never a hand parser."""
+    deps: List[BuildDep] = []
     for group in PkgRelation.parse_relations(info.get("Installed-Build-Depends", "")):
         for relation in group:
+            ## An empty field or a trailing comma yields a name-less relation;
+            ## skip it rather than emit an invalid empty-name purl.
+            name = relation.get("name") or ""
+            if not name:
+                continue
             version_field = relation.get("version")
             version = version_field[1] if version_field else None
-            deps.append((relation["name"], version))
-    return produced, deps
+            deps.append((name, relation.get("archqual"), version))
+    return deps
 
 
-def build_dep_component(name: str, version: Optional[str]) -> Component:
+def build_dep_component(
+    name: str, archqual: Optional[str], version: Optional[str]
+) -> Component:
+    ## Only a foreign-arch multiarch dep carries ?arch=; a native dep stays bare.
+    qualifiers = {"arch": archqual} if archqual else {}
     purl = PackageURL(
-        type="deb", namespace="debian", name=name, version=version
+        type="deb",
+        namespace="debian",
+        name=name,
+        version=version,
+        qualifiers=qualifiers,
     ).to_string()
     component: Component = {
         "type": "library",
@@ -102,26 +129,32 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    installed = installed_binary_names(args.dpkg_status)
+    installed = installed_packages(args.dpkg_status)
 
     ## Dedup by purl: the same build dep recurs across packages' closures.
     by_purl: Dict[str, Component] = {}
-    for buildinfo_path in sorted(glob.glob(os.path.join(args.distdir, "*.buildinfo"))):
-        produced, deps = parse_buildinfo(buildinfo_path)
-        ## Only include a build's deps when one of its binaries is installed in
-        ## this image -- scopes the fragment to the image's own built packages.
-        if not produced & installed:
+    ## glob.escape: treat '[', '*', '?' in the path as literal, not a pattern.
+    pattern = os.path.join(glob.escape(args.distdir), "*.buildinfo")
+    for buildinfo_path in sorted(glob.glob(pattern)):
+        with open(buildinfo_path, encoding="utf-8") as handle:
+            info = deb822.Deb822(handle)
+        ## Only include a build whose binary is installed in THIS image at the
+        ## exact version + arch -- scopes the fragment to the image's own packages.
+        if not buildinfo_is_installed(info, installed):
             continue
-        for name, version in deps:
-            component = build_dep_component(name, version)
+        for name, archqual, version in parse_build_depends(info):
+            component = build_dep_component(name, archqual, version)
             by_purl[component["purl"]] = component
 
     components = sorted(by_purl.values(), key=lambda component: component["bom-ref"])
     if args.require_nonempty and not components:
-        die(
-            "no build-dependency components found -- no installed package has a "
-            f"'.buildinfo' in '{args.distdir}'"
+        print(
+            "sbom-build-deps-fragment: no build-dependency components found -- no "
+            f"installed package has a matching '.buildinfo' in '{args.distdir}'",
+            file=sys.stderr,
+            flush=True,
         )
+        raise SystemExit(1)
 
     fragment = {
         "bomFormat": "CycloneDX",
@@ -129,19 +162,30 @@ def main() -> None:
         "components": components,
     }
     ## The fragment may be the first file under fragments.d; create it.
-    out_dir = os.path.dirname(args.out)
-    if out_dir:
-        os.makedirs(out_dir, exist_ok=True)
-    ## Atomic write so a reader never sees a partial fragment.
-    tmp_path = f"{args.out}.tmp"
-    with open(tmp_path, "w", encoding="utf-8") as handle:
-        json.dump(fragment, handle, indent=2, sort_keys=True)
-        handle.write("\n")
-    os.replace(tmp_path, args.out)
+    out_dir = os.path.dirname(args.out) or "."
+    os.makedirs(out_dir, exist_ok=True)
+    ## mkstemp: O_CREAT|O_EXCL|unique name -- never follows a symlink planted at a
+    ## predictable '<out>.tmp' (this runs as root writing into a chroot, where an
+    ## absolute symlink would escape to the host) and never races a concurrent run.
+    fd, tmp_path = tempfile.mkstemp(dir=out_dir, prefix=".build-deps-", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(fragment, handle, indent=2, sort_keys=True)
+            handle.write("\n")
+        os.chmod(tmp_path, 0o644)
+        os.replace(tmp_path, args.out)
+    except BaseException:
+        ## Do not leave the temp file behind on any failure.
+        try:
+            os.unlink(tmp_path)
+        except FileNotFoundError:
+            pass
+        raise
     print(
         f"sbom-build-deps-fragment: wrote {len(components)} build-dep component(s) "
         f"to '{args.out}'",
         file=sys.stderr,
+        flush=True,
     )
 
 
