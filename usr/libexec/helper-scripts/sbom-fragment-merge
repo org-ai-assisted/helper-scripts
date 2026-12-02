@@ -373,9 +373,16 @@ def main() -> NoReturn:
             ## Wire each top-level fragment component into the root's
             ## dependency graph. A component without a 'bom-ref' cannot be
             ## referenced, so it stays in components[] but out of the graph.
+            ## A scope=excluded component (e.g. a build-time-only dependency)
+            ## is recorded for transparency but MUST NOT enter the runtime
+            ## dependency graph -- a scanner must not read a build-only tool as
+            ## shipped runtime attack surface. It too stays in components[],
+            ## out of the graph.
             component_ref: str | None = str_field(component, "bom-ref")
-            if component_ref is not None and component_ref not in (
-                seen_fragment_refs
+            if (
+                component_ref is not None
+                and str_field(component, "scope") != "excluded"
+                and component_ref not in seen_fragment_refs
             ):
                 fragment_root_refs.append(component_ref)
                 seen_fragment_refs.add(component_ref)
