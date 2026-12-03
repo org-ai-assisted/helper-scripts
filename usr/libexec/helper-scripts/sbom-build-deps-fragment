@@ -171,6 +171,15 @@ def main() -> None:
     )
     parser.add_argument("--out", required=True, help="fragment output path")
     parser.add_argument(
+        "--out-base",
+        required=True,
+        help=(
+            "trusted directory the resolved --out must stay within; the host-side "
+            "generator refuses to follow a symlink that escapes it (pass the chroot "
+            "root, or '/' for an install-to-root build)"
+        ),
+    )
+    parser.add_argument(
         "--require-nonempty",
         action="store_true",
         help="exit non-zero if no build-dep components are produced",
@@ -208,11 +217,21 @@ def main() -> None:
         "specVersion": "1.6",
         "components": components,
     }
-    ## The fragment may be the first file under fragments.d; create it. This writes
-    ## into an image rootfs WE built from trusted packages; it is not hardened against
-    ## a malicious package that planted a directory symlink under the output path
-    ## (out of scope -- our build ships '/usr/share/sbom/fragments.d' as a real dir).
-    out_dir = os.path.dirname(args.out) or "."
+    ## The fragment may be the first file under fragments.d; create it. This generator
+    ## runs HOST-SIDE against a chroot rootfs built from packages, so a package postinst
+    ## could plant a directory symlink in the output path (e.g. 'usr/share/sbom -> /root');
+    ## following it would make the host-side write ESCAPE the chroot onto the host fs.
+    ## Resolve symlinks and refuse if the real output dir is not under the trusted base
+    ## (--out-base). A static planted symlink is caught before we create or open anything;
+    ## the build is serialized, so there is no live-attacker TOCTOU to race here.
+    out_base = os.path.realpath(args.out_base)
+    out_dir = os.path.dirname(os.path.abspath(args.out)) or os.sep
+    real_out_dir = os.path.realpath(out_dir)
+    if os.path.commonpath([out_base, real_out_dir]) != out_base:
+        parser.error(
+            f"--out '{args.out}' resolves to '{real_out_dir}', outside the trusted "
+            f"--out-base '{out_base}' (a symlinked path component?) -- refusing to write."
+        )
     os.makedirs(out_dir, exist_ok=True)
     ## mkstemp: O_CREAT|O_EXCL|unique name -- never opens a symlink planted at a
     ## predictable '<out>.tmp'. The temp lives only within this call: os.replace
