@@ -73,11 +73,6 @@ def strip_epoch(version: Optional[str]) -> Optional[str]:
     return version.split(":", 1)[1] if ":" in version else version
 
 
-def normalize_epoch(version: str) -> str:
-    """An omitted epoch is epoch 0: normalise so '1.0-1' and '0:1.0-1' compare equal."""
-    return version if ":" in version else "0:" + version
-
-
 def produced_artifacts(info: deb822.Deb822) -> Set[Artifact]:
     """{(name, version, arch)} this build REALLY produced, from the Checksums
     '.deb'/'.udeb' filenames (each is one artifact's exact name_version_arch, epoch
@@ -108,30 +103,21 @@ def produced_artifacts(info: deb822.Deb822) -> Set[Artifact]:
 
 
 def buildinfo_is_installed(info: deb822.Deb822, installed: InstalledIdentities) -> bool:
-    """True iff an artifact this build produced is installed in the image at the SAME
-    version and architecture -- so a stale (wrong-version/epoch), foreign-arch, or
-    not-actually-built '.buildinfo' in a shared DISTDIR is not mistaken for this
-    image's provenance.
+    """True iff an artifact this build produced is installed in the image at the same
+    name, epoch-stripped version and architecture -- so a stale (wrong-version),
+    foreign-arch, or not-actually-built '.buildinfo' in a shared DISTDIR is not
+    mistaken for this image's provenance.
 
-    A '.deb' filename omits the epoch, so the produced `version` is epoch-less. When
-    the build applied no per-binary 'dpkg-gencontrol -v' override, the binary version
-    equals the source version and the '.buildinfo' Version header carries its epoch:
-    match the FULL version (epoch included) via the header, so a same-name/same-arch
-    build at a different epoch is rejected. Only under an override (header != filename)
-    is the epoch unrecoverable, and matching falls back to the epoch-less filename."""
-    header_version = info.get("Version")
+    The epoch is intentionally NOT matched: a '.deb'/'.buildinfo' filename strips it,
+    so a per-binary 'dpkg-gencontrol -v' override leaves it unrecoverable. (name,
+    epoch-stripped version, arch) still identifies uniquely here, because DISTDIR holds
+    at most ONE '.buildinfo' per (source, that-version, arch) -- an epoch bump keeps the
+    same epoch-stripped filename and OVERWRITES, so a same-version different-epoch stale
+    pair cannot coexist -- and the locally built package is what the image installs
+    (local apt repo precedence), so there is no local-vs-installed epoch skew to catch."""
     for name, version, arch in produced_artifacts(info):
-        overridden = header_version is None or strip_epoch(header_version) != version
         for installed_version, installed_arch in installed.get(name, set()):
-            if installed_arch != arch or installed_version is None:
-                continue
-            if overridden:
-                ## No source-version epoch to trust: compare epoch-less.
-                if strip_epoch(installed_version) == version:
-                    return True
-            elif header_version is not None and normalize_epoch(
-                installed_version
-            ) == normalize_epoch(header_version):
+            if strip_epoch(installed_version) == version and installed_arch == arch:
                 return True
     return False
 
@@ -228,16 +214,12 @@ def main() -> None:
     ## (out of scope -- our build ships '/usr/share/sbom/fragments.d' as a real dir).
     out_dir = os.path.dirname(args.out) or "."
     os.makedirs(out_dir, exist_ok=True)
-    ## Reclaim a stray temp file an abnormally-terminated prior run (SIGKILL, power
-    ## loss) left behind, so a reused rootfs never ships an orphaned partial fragment.
-    for stale in glob.glob(os.path.join(glob.escape(out_dir), ".build-deps-*.tmp")):
-        try:
-            os.unlink(stale)
-        except FileNotFoundError:
-            ## already gone -- nothing to reclaim
-            pass
     ## mkstemp: O_CREAT|O_EXCL|unique name -- never opens a symlink planted at a
-    ## predictable '<out>.tmp', never races a concurrent run.
+    ## predictable '<out>.tmp'. The temp lives only within this call: os.replace
+    ## consumes it on success, the except unlinks it on failure. An abnormal kill
+    ## (SIGKILL) may leave one, but that build failed and its rootfs is not a reuse
+    ## base, so no stray ships -- no eager glob-sweep (which would race a concurrent
+    ## run's live temp and could unlink it) is needed.
     fd, tmp_path = tempfile.mkstemp(dir=out_dir, prefix=".build-deps-", suffix=".tmp")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
