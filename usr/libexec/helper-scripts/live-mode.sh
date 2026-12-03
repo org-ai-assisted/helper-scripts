@@ -48,14 +48,7 @@ fi
 live_state_str='live'
 live_mode_str='none'
 
-if [ -z "${kernel_cmdline+x}" ]; then
-  kernel_cmdline=''
-  if [ -f /proc/cmdline ]; then
-    kernel_cmdline="$(cat -- /proc/cmdline)"
-  elif [ -f /proc/1/cmdline ]; then
-    kernel_cmdline="$(cat -- /proc/1/cmdline)"
-  fi
-fi
+alt_kernel_cmdline_file="${alt_kernel_cmdline_file:-}"
 
 if ! [ -v writable_fs_lists_str ]; then
   writable_fs_lists_str="$(/usr/libexec/helper-scripts/get_writable_fs_lists.sh)"
@@ -95,9 +88,11 @@ fi
 if [ "${live_state_str}" != 'persistent' ]; then
   while read -r line; do
     true "$0: INFO: line: ${line}"
+    # shellcheck disable=SC2086
     if [[ "${line}" =~ ^LiveOS_rootfs\ / ]] \
-      && [[ "${kernel_cmdline}" =~ rd.live.image ]]; then
-      true "$0: INFO: line contains LiveOS_rootfs and kernel_cmdline contains rd.live.image"
+      && [ "$(get-kernel-param 'rd.live.image' ${alt_kernel_cmdline_file})" \
+      = 'GKP_PRESENT' ]; then
+      true "$0: INFO: line contains LiveOS_rootfs and kernel cmdline contains rd.live.image"
       if [ "${live_state_str}" = 'live' ]; then
         live_mode_str='iso-live'
       else
