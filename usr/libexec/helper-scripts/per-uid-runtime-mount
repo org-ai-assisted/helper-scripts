@@ -350,13 +350,15 @@ per_uid_runtime_mount_main() {
   printf '%s\n' "$0: INFO: '${per_uid_dir}' mounted nosymfollow." >&2
 }
 
-## Auto-run only when executed directly as this script: NOT when sourced (unit
-## tests), and NOT when the body is INLINED into another executable
-## (dist-installer-cli-standalone inlines it; the inlined copy must define the
-## function yet stay inert). was_executed alone cannot distinguish the inlined
-## case -- there BASH_SOURCE[0] and $0 are both the host script -- so also require
-## our own basename.
-if was_executed "${BASH_SOURCE[0]}" \
-  && [ "${BASH_SOURCE[0]##*/}" = "per-uid-runtime-mount" ]; then
+## Auto-run only when executed directly: NOT when sourced (unit tests, where
+## was_executed is false), and NOT when the body is INLINED into another
+## executable. was_executed alone cannot tell the inlined case apart -- there
+## BASH_SOURCE[0] and $0 are both the host script -- so a host that inlines this
+## (dist-installer-cli-standalone) sets 'per_uid_runtime_mount_no_autorun' before
+## the inlined region to keep the inlined copy inert, regardless of the host's
+## name or how it is launched. BASH_SOURCE[0] is defaulted so a stdin / 'bash -c'
+## host under nounset does not abort here.
+if [ -z "${per_uid_runtime_mount_no_autorun:-}" ] \
+  && was_executed "${BASH_SOURCE[0]-}"; then
   per_uid_runtime_mount_main "$@"
 fi
