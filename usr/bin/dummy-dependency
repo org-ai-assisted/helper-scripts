@@ -100,7 +100,15 @@ Description: dummy-package for '${package_to_replace}'
    ## ${TMPDIR} is an already existing environment variable.
    TMPDIR_OLD="${TMPDIR}"
 
-   TMPDIR_NEW="$(mktemp --directory)"
+   ## Build in the tool's own /var/lib/dummy-dependency state dir, NOT the ambient TMPDIR.
+   ## equivs-build runs dpkg-buildpackage, which EXECS debian/rules from the build dir;
+   ## security-misc remount-secure mounts the default /tmp (and /var/tmp) noexec, so a build
+   ## there fails "Can't exec debian/rules: Permission denied". remount-secure keeps /var/lib
+   ## exec (dpkg runs maintainer scripts from /var/lib/dpkg/info), and the finished .deb is
+   ## copied into this same root-owned dir anyway. Ignore any caller TMPDIR for the build base
+   ## so a common noexec /tmp in the environment cannot silently reintroduce the failure.
+   mkdir --parents -- /var/lib/dummy-dependency
+   TMPDIR_NEW="$(mktemp --directory --tmpdir=/var/lib/dummy-dependency build.XXXXXXXXXX)"
 
    ## equivs-build uses ${TMPDIR} for builds
    TMPDIR="${TMPDIR_NEW}"
