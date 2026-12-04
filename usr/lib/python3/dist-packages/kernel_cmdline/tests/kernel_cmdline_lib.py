@@ -265,3 +265,25 @@ class TestKernelCmdline(unittest.TestCase):
         )
         ## An explicit list must not have populated the default-path cache.
         self.assertFalse(kernel_cmdline_lib._kernel_cmdline_read)
+
+    def test_whitespace_only_tokens_dropped(self) -> None:
+        """
+        Whitespace-only chunks (e.g. a trailing newline, or a trailing space
+        before the newline) must drop out of the parsed list, not survive as
+        an empty-string parameter. Otherwise get_kernel_param("") matches.
+        """
+
+        assert self.tmpdir is not None
+
+        for raw in ("\n", "foo=1 \n", " ", "foo=1\n\n"):
+            with self.subTest(raw=raw):
+                self._reset_kernel_param_state()
+                path: Path = Path(self.tmpdir, "ws-cmdline")
+                path.write_text(raw, encoding="utf-8")
+                path_list: list[tuple[Path, bool]] = [(path, False)]
+                self.assertNotIn(
+                    "", kernel_cmdline_lib._parse_kernel_cmdline(path_list)
+                )
+                self.assertFalse(
+                    kernel_cmdline_lib.get_kernel_param("", path_list)
+                )

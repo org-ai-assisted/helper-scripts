@@ -43,7 +43,13 @@ def _parse_kernel_cmdline(
     if kernel_cmdline is None:
         return None
     separator: str = "\0" if is_nul_separated else " "
-    return [x.strip() for x in kernel_cmdline.split(separator) if x != ""]
+    ## Strip BEFORE filtering: a whitespace-only chunk (e.g. the trailing
+    ## newline /proc/cmdline emits) must drop out, not survive as an empty "".
+    return [
+        stripped
+        for x in kernel_cmdline.split(separator)
+        if (stripped := x.strip()) != ""
+    ]
 
 
 def _read_kernel_cmdline(
