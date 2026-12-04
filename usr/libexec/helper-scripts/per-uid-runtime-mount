@@ -67,7 +67,10 @@ run_base_is_sane() {
   return 0
 }
 
-main() {
+## Named (not 'main') so the body can be sourced/inlined into another executable
+## without colliding with that script's own 'main' -- dist-installer-cli-standalone
+## inlines this primitive to self-provision its flocker lock dir as root.
+per_uid_runtime_mount_main() {
   set -o errexit
   set -o nounset
   set -o pipefail
@@ -347,7 +350,13 @@ main() {
   printf '%s\n' "$0: INFO: '${per_uid_dir}' mounted nosymfollow." >&2
 }
 
-## Only auto-run when executed, not when sourced (unit tests source it).
-if was_executed "${BASH_SOURCE[0]}"; then
-  main "$@"
+## Auto-run only when executed directly as this script: NOT when sourced (unit
+## tests), and NOT when the body is INLINED into another executable
+## (dist-installer-cli-standalone inlines it; the inlined copy must define the
+## function yet stay inert). was_executed alone cannot distinguish the inlined
+## case -- there BASH_SOURCE[0] and $0 are both the host script -- so also require
+## our own basename.
+if was_executed "${BASH_SOURCE[0]}" \
+  && [ "${BASH_SOURCE[0]##*/}" = "per-uid-runtime-mount" ]; then
+  per_uid_runtime_mount_main "$@"
 fi
