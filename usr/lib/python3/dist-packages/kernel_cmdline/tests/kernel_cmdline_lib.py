@@ -281,9 +281,9 @@ class TestKernelCmdline(unittest.TestCase):
                 path: Path = Path(self.tmpdir, "ws-cmdline")
                 path.write_text(raw, encoding="utf-8")
                 path_list: list[tuple[Path, bool]] = [(path, False)]
-                self.assertNotIn(
-                    "", kernel_cmdline_lib._parse_kernel_cmdline(path_list)
-                )
+                parsed = kernel_cmdline_lib._parse_kernel_cmdline(path_list)
+                assert parsed is not None
+                self.assertNotIn("", parsed)
                 self.assertFalse(
                     kernel_cmdline_lib.get_kernel_param("", path_list)
                 )
