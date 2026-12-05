@@ -227,3 +227,63 @@ class TestKernelCmdline(unittest.TestCase):
         self.assertFalse(
             kernel_cmdline_lib.get_kernel_param("missing", cmdline_path_list)
         )
+
+    def test_explicit_path_list_not_cached(self) -> None:
+        """
+        An explicit cmdline_path_list is honored on every call, not just the
+        first one per process. The process-global cache is keyed to the
+        default paths only, so an explicit list must never read stale data
+        from, or leak its own data into, that cache.
+        """
+
+        assert self.tmpdir is not None
+        assert self.space_cmdline_path is not None
+
+        self._reset_kernel_param_state()
+
+        other_cmdline_path: Path = Path(self.tmpdir, "other-cmdline")
+        other_cmdline_path.write_text("otherval=theotherval", encoding="utf-8")
+
+        first_path_list: list[tuple[Path, bool]] = [
+            (self.space_cmdline_path, False)
+        ]
+        second_path_list: list[tuple[Path, bool]] = [
+            (other_cmdline_path, False)
+        ]
+
+        self.assertEqual(
+            kernel_cmdline_lib.get_kernel_param("withval", first_path_list),
+            "theval",
+        )
+        ## The second call must read its own file, not the first call's.
+        self.assertEqual(
+            kernel_cmdline_lib.get_kernel_param("otherval", second_path_list),
+            "theotherval",
+        )
+        self.assertFalse(
+            kernel_cmdline_lib.get_kernel_param("withval", second_path_list)
+        )
+        ## An explicit list must not have populated the default-path cache.
+        self.assertFalse(kernel_cmdline_lib._kernel_cmdline_read)
+
+    def test_whitespace_only_tokens_dropped(self) -> None:
+        """
+        Whitespace-only chunks (e.g. a trailing newline, or a trailing space
+        before the newline) must drop out of the parsed list, not survive as
+        an empty-string parameter. Otherwise get_kernel_param("") matches.
+        """
+
+        assert self.tmpdir is not None
+
+        for raw in ("\n", "foo=1 \n", " ", "foo=1\n\n"):
+            with self.subTest(raw=raw):
+                self._reset_kernel_param_state()
+                path: Path = Path(self.tmpdir, "ws-cmdline")
+                path.write_text(raw, encoding="utf-8")
+                path_list: list[tuple[Path, bool]] = [(path, False)]
+                parsed = kernel_cmdline_lib._parse_kernel_cmdline(path_list)
+                assert parsed is not None
+                self.assertNotIn("", parsed)
+                self.assertFalse(
+                    kernel_cmdline_lib.get_kernel_param("", path_list)
+                )

@@ -1,0 +1,364 @@
+#!/bin/bash -e
+
+## Copyright (C) 2026 - 2026 ENCRYPTED SUPPORT LLC <adrelanos@whonix.org>
+## See the file COPYING for copying conditions.
+
+## Provision a per-user runtime directory (<base>/<uid>) under a ROOT-OWNED base
+## (e.g. /run/msgcollector, /run/flocker). Generic primitive, run as root.
+##
+## Usage: per-uid-runtime-mount <verb> --path /run/<name> --uid <uid|username>
+## Options are explicit and order-independent. One verb is REQUIRED (no implicit
+## default); --path and --uid are both REQUIRED.
+##   --mount       create the dirs and mount a private nosymfollow tmpfs over the
+##                 per-uid dir. The session path -- from a user-runtime-dir@.service
+##                 ExecStartPost drop-in with %i (the uid) as --uid.
+##   --mkdir-only  create the dirs ONLY (root-owned base + user-owned per-uid), NO
+##                 mount. For a chroot / image-build context where a tmpfs mount is
+##                 unwanted or non-functional; yields the degraded (plain) dir that
+##                 a caller's own owner/symlink guard still accepts.
+##   --umount      tear down the per-uid mount + dir (ExecStopPost, at logout).
+##   --path <p>    the ROOT-OWNED base: a single component directly under /run.
+##   --uid <v>     the target user. AMBIGUITY RULE: an all-digit value is ALWAYS a
+##                 numeric UID, used verbatim (never a name lookup), so the systemd
+##                 %i path is unchanged in meaning; any value with a non-digit is a
+##                 USERNAME, resolved to its UID via 'getent passwd'. A user whose
+##                 name is entirely digits therefore cannot be named here -- pass
+##                 its numeric UID (adduser/useradd reject all-numeric names).
+## - nosymfollow: the kernel refuses to follow any symlink on the mount, closing
+##   the symlink confused-deputy read and write-redirect for all processes (a
+##   FIFO is not a symlink, so legit FIFOs on the mount still work).
+## - nosuid,nodev,noexec: standard /run hardening.
+## - mode=0700 + uid/gid: only the owning user can touch the dir.
+## Failure is loud; a systemd drop-in's '-' prefix keeps login safe on a kernel/
+## util-linux without nosymfollow (no has-X||fallback probing in here).
+##
+## SECURITY -- safe by construction. The parent <base> is ROOT-OWNED (mode 0711):
+## an unprivileged process cannot create, remove or swap the per-uid entry (that
+## needs write to a root-only directory), so root never resolves the mount target
+## through a user-planted symlink. There is no confused-deputy / TOCTOU race to
+## defend against -- unlike a dir under the user-owned /run/user/<uid>, which would
+## need fd-pinning gymnastics. The per-uid dir is created user-owned (install -d)
+## BEFORE the mount so a kernel without nosymfollow still yields a usable (plain,
+## unprotected) dir rather than locking the user out; the mount is best-effort on
+## top. A caller that only needs the dir (not the hardening) runs this best-effort
+## and proceeds once the dir exists and passes its own owner/symlink checks.
+
+## provides was_executed
+# shellcheck source=./check_runtime.bsh
+source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/check_runtime.bsh || true
+if ! declare -F was_executed >/dev/null; then
+  printf '%s\n' "$0: ERROR: cannot source check_runtime.bsh!" >&2
+  exit 1
+fi
+
+run_base_is_sane() {
+  ## The whole design rests on <base> being a real, root-owned directory (only
+  ## root can then create the per-uid entry). Refuse a symlink: install/stat/umount
+  ## would otherwise follow it and act on -- or widen the mode of -- its target
+  ## BEFORE any later check. Absent is sane: the mount path creates it root-owned.
+  local base
+  base="$1"
+  if [ -L "${base}" ]; then
+    return 1
+  fi
+  if [ -e "${base}" ] && [ "$(stat --format='%u' -- "${base}")" != "0" ]; then
+    return 1
+  fi
+  return 0
+}
+
+## Named (not 'main') so the body can be sourced/inlined into another executable
+## without colliding with that script's own 'main' -- dist-installer-cli-standalone
+## inlines this primitive to self-provision its flocker lock dir as root.
+per_uid_runtime_mount_main() {
+  set -o errexit
+  set -o nounset
+  set -o pipefail
+  set -o errtrace
+  shopt -s inherit_errexit
+  shopt -s shift_verbose
+  export LC_ALL=C
+
+  local mode run_base uid_arg uid passwd_entry resolved_name per_uid_dir existing_options effective_options
+  local path_seen uid_seen
+  mode=""
+  run_base=""
+  uid_arg=""
+  path_seen=""
+  uid_seen=""
+
+  ## Explicit named options, order-independent. One verb is REQUIRED (no implicit
+  ## default); each option consumes exactly its own argument, so a missing
+  ## option-argument, an unknown argument, a repeated option, or a missing verb is
+  ## a loud error rather than a silent misparse.
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --mount|--mkdir-only|--umount)
+        if [ -n "${mode}" ]; then
+          printf '%s\n' "$0: ERROR: only one verb (--mount, --mkdir-only or --umount) allowed." >&2
+          return 1
+        fi
+        mode="${1#--}"
+        shift
+        ;;
+      --path)
+        if [ "$#" -lt 2 ]; then
+          printf '%s\n' "$0: ERROR: --path requires an argument." >&2
+          return 1
+        fi
+        if [ -n "${path_seen}" ]; then
+          printf '%s\n' "$0: ERROR: --path given more than once." >&2
+          return 1
+        fi
+        path_seen="yes"
+        run_base="$2"
+        shift 2
+        ;;
+      --path=*)
+        if [ -n "${path_seen}" ]; then
+          printf '%s\n' "$0: ERROR: --path given more than once." >&2
+          return 1
+        fi
+        path_seen="yes"
+        run_base="${1#--path=}"
+        shift
+        ;;
+      --uid)
+        if [ "$#" -lt 2 ]; then
+          printf '%s\n' "$0: ERROR: --uid requires an argument." >&2
+          return 1
+        fi
+        if [ -n "${uid_seen}" ]; then
+          printf '%s\n' "$0: ERROR: --uid given more than once." >&2
+          return 1
+        fi
+        uid_seen="yes"
+        uid_arg="$2"
+        shift 2
+        ;;
+      --uid=*)
+        if [ -n "${uid_seen}" ]; then
+          printf '%s\n' "$0: ERROR: --uid given more than once." >&2
+          return 1
+        fi
+        uid_seen="yes"
+        uid_arg="${1#--uid=}"
+        shift
+        ;;
+      *)
+        printf '%s\n' "$0: ERROR: unknown or unexpected argument '$1'." >&2
+        return 1
+        ;;
+    esac
+  done
+
+  if [ -z "${mode}" ]; then
+    printf '%s\n' "$0: ERROR: a verb is required: --mount, --mkdir-only or --umount." >&2
+    return 1
+  fi
+  if [ -z "${path_seen}" ]; then
+    printf '%s\n' "$0: ERROR: --path <base> is required." >&2
+    return 1
+  fi
+  if [ -z "${uid_seen}" ]; then
+    printf '%s\n' "$0: ERROR: --uid <uid|username> is required." >&2
+    return 1
+  fi
+
+  ## The base must be an absolute, single-component path directly under /run so a
+  ## caller cannot steer the mount outside the intended root-owned namespace. A
+  ## trailing slash / empty final segment is rejected too: '/run/' (e.g. a '/run/'
+  ## built from an empty name) would otherwise match the '/run/*' accept arm (glob
+  ## '*' matches empty) and reach 'install --directory /run/', widening /run itself
+  ## to 0711.
+  case "${run_base}" in
+    /run/*/*|*/.*|*/|'')
+      printf '%s\n' "$0: ERROR: --path must be /run/<name>, got '${run_base}'." >&2
+      return 1
+      ;;
+    /run/*)
+      ;;
+    *)
+      printf '%s\n' "$0: ERROR: --path must be /run/<name>, got '${run_base}'." >&2
+      return 1
+      ;;
+  esac
+
+  ## A leading '-' is refused up front so a --uid value can never be read as a
+  ## 'getent' option (e.g. '-i', '--service=files', which dump passwd rows).
+  case "${uid_arg}" in
+    -*)
+      printf '%s\n' "$0: ERROR: --uid '${uid_arg}' must not start with '-'." >&2
+      return 1
+      ;;
+  esac
+
+  ## Resolve --uid to a numeric UID per the AMBIGUITY RULE (see header): an
+  ## all-digit value is a numeric UID verbatim; any value with a non-digit is a
+  ## user NAME resolved via 'getent passwd'. CAUTION: 'getent passwd KEY' is NOT
+  ## getpwnam -- glibc strtoul()'s the key and, if it fully converts (a leading
+  ## '+', leading whitespace, or a value > 2^32 that truncates), looks it up as a
+  ## UID, so a token like '+0' or ' 0' would otherwise resolve to an arbitrary
+  ## account. Guard by requiring the returned login name (field 1) to equal the
+  ## argument EXACTLY; field 3 is then the UID. A simple field split via head+cut,
+  ## not a passwd parser. Empty was already refused above.
+  case "${uid_arg}" in
+    *[!0-9]*)
+      if ! passwd_entry="$(getent passwd "${uid_arg}")"; then
+        printf '%s\n' "$0: ERROR: unknown user name '${uid_arg}'." >&2
+        return 1
+      fi
+      resolved_name="$(printf '%s\n' "${passwd_entry}" | head --lines=1 | cut --delimiter=: --fields=1)"
+      if [ "${resolved_name}" != "${uid_arg}" ]; then
+        printf '%s\n' "$0: ERROR: '${uid_arg}' is not a user name (getent resolved it to '${resolved_name}')." >&2
+        return 1
+      fi
+      uid="$(printf '%s\n' "${passwd_entry}" | head --lines=1 | cut --delimiter=: --fields=3)"
+      ;;
+    *)
+      uid="${uid_arg}"
+      ;;
+  esac
+
+  ## The resolved value must be a non-empty numeric UID before it reaches a mount
+  ## path or an install --owner.
+  case "${uid}" in
+    ''|*[!0-9]*)
+      printf '%s\n' "$0: ERROR: could not resolve '${uid_arg}' to a numeric uid." >&2
+      return 1
+      ;;
+  esac
+
+  if [ "$(id --user)" != "0" ]; then
+    printf '%s\n' "$0: ERROR: must run as root." >&2
+    return 1
+  fi
+
+  per_uid_dir="${run_base}/${uid}"
+
+  if [ "${mode}" = "umount" ]; then
+    ## Logout teardown. Validate the parent AND the per-uid entry: an intermediate
+    ## symlink at the parent makes umount/rmdir act through a canonicalized target
+    ## even when the entry itself is not a symlink.
+    if ! run_base_is_sane "${run_base}"; then
+      printf '%s\n' "$0: ERROR: '${run_base}' is not a root-owned directory; refusing umount." >&2
+      return 1
+    fi
+    if [ -L "${per_uid_dir}" ]; then
+      printf '%s\n' "$0: ERROR: '${per_uid_dir}' is a symlink; refusing umount." >&2
+      return 1
+    fi
+    umount -- "${per_uid_dir}" 2>/dev/null || true
+    rmdir -- "${per_uid_dir}" 2>/dev/null || true
+    return 0
+  fi
+
+  ## Validate the parent BEFORE install can act on a bad one: install --directory
+  ## follows a symlinked '${run_base}' and would widen its target to 0711 before any
+  ## later check could refuse. Only root can create the per-uid entry, so the mount
+  ## is race-free; root is the running user, so a freshly created parent is
+  ## root-owned, and /run already exists, so only this last component is created.
+  if ! run_base_is_sane "${run_base}"; then
+    printf '%s\n' "$0: ERROR: '${run_base}' is not a root-owned directory; refusing." >&2
+    return 1
+  fi
+  install --directory --mode=0711 -- "${run_base}"
+
+  ## A symlink at the per-uid entry is impossible given the root-owned parent;
+  ## refuse it BEFORE any findmnt/mount that would canonicalize the target.
+  if [ -L "${per_uid_dir}" ]; then
+    printf '%s\n' "$0: ERROR: '${per_uid_dir}' is a symlink; refusing." >&2
+    return 1
+  fi
+
+  ## --mkdir-only: provision the plain dirs (root-owned base + user-owned per-uid)
+  ## WITHOUT mounting. For a chroot / image-build context where a tmpfs mount is
+  ## unwanted or non-functional; the per-uid dir is the degraded (unprotected) form
+  ## that lockfile.sh's own guard accepts (dir exists, non-symlink, caller-owned).
+  if [ "${mode}" = "mkdir-only" ]; then
+    install --directory --owner="${uid}" --group="${uid}" --mode=0700 -- "${per_uid_dir}"
+    printf '%s\n' "$0: INFO: '${per_uid_dir}' provisioned (no mount)." >&2
+    return 0
+  fi
+
+  ## Idempotent re-run within a login: our nosymfollow mount already present.
+  ## Exactly one mount can exist at this path -- the only mount() below is gated by
+  ## this check and the non-empty-dir refusal, so a second --mount returns here and
+  ## never stacks. findmnt therefore reports the single effective mount's options
+  ## (no bottom-of-stack ambiguity), so the nosymfollow substring match is exact.
+  existing_options="$(findmnt --noheadings --output OPTIONS -- "${per_uid_dir}" 2>/dev/null || true)"
+  case ",${existing_options}," in
+    *,nosymfollow,*)
+      printf '%s\n' "$0: INFO: '${per_uid_dir}' already mounted nosymfollow." >&2
+      return 0
+      ;;
+  esac
+
+  ## Create user-owned up front (create+chown+mode in one) so the dir is usable
+  ## even when the mount below is skipped on an old kernel.
+  install --directory --owner="${uid}" --group="${uid}" --mode=0700 -- "${per_uid_dir}"
+
+  ## Refuse to mount a fresh tmpfs OVER a NON-EMPTY plain dir: it would HIDE the
+  ## existing content (pending spool/message files) and orphan any inotify watch
+  ## on the now-covered inode (the watch stays on the covered dir; new events land
+  ## on the tmpfs -> lost). In normal session cycling the dir is freshly created
+  ## (empty) here, or already our mount (handled above), so a populated plain dir
+  ## is an abnormal state -- fail SAFE, leaving the usable plain dir UNCOVERED,
+  ## rather than silently burying data. The '-' prefix on the drop-in keeps login
+  ## safe. 'find ... -print -quit' stops at the first entry (dotfiles included).
+  if [ -n "$(find "${per_uid_dir}" -mindepth 1 -print -quit)" ]; then
+    printf '%s\n' "$0: ERROR: '${per_uid_dir}' is a non-empty plain directory; refusing to mount over it (would hide its content)." >&2
+    return 1
+  fi
+
+  ## size=/nr_inodes= bound the tmpfs: an UNSIZED tmpfs defaults to 50% of RAM for
+  ## data AND an unbounded inode count, so the per-uid owner (an unprivileged user)
+  ## could exhaust host memory far past any runtime-dir limit -- a memory-pressure
+  ## DoS. size= caps data; nr_inodes= caps the file count independently (tmpfs inode
+  ## metadata is NOT charged against size=, so without nr_inodes millions of empty
+  ## files still exhaust kernel memory). The caps are generous for a per-user IPC
+  ## spool / lock dir (small files) yet orders of magnitude below a DoS threshold.
+  mount --types tmpfs \
+    --options "nosuid,nodev,noexec,nosymfollow,mode=0700,uid=${uid},gid=${uid},size=16m,nr_inodes=16384" \
+    tmpfs "${per_uid_dir}"
+
+  ## Fail loud if nosymfollow was silently dropped, so a tmpfs WITHOUT the
+  ## protection never passes as success. Unmount it; the user-owned dir remains.
+  effective_options="$(findmnt --noheadings --output OPTIONS -- "${per_uid_dir}" 2>/dev/null || true)"
+  case ",${effective_options}," in
+    *,nosymfollow,*)
+      ## nosymfollow applied; proceed.
+      ;;
+    *)
+      umount -- "${per_uid_dir}" 2>/dev/null || true
+      printf '%s\n' "$0: ERROR: nosymfollow not honored at '${per_uid_dir}' (options '${effective_options}'); unmounted and refusing." >&2
+      return 1
+      ;;
+  esac
+
+  ## Detach this mount from its propagation peer group: a peer mount namespace's
+  ## umount can no longer propagate back and tear down our spool, nor does our own
+  ## later umount/remount propagate outward. It runs AFTER the mount, so it does NOT
+  ## retract the mount's creation-time propagation into pre-existing shared peers
+  ## (e.g. a sandboxed service whose namespace is a slave of the host) -- accepted:
+  ## the tmpfs is 0700/uid-owned with nosymfollow, so a peer gains only a mount-table
+  ## entry, never access, exactly as systemd's own shared /run/user/<uid> behaves.
+  ## True non-propagation would require making /run/msgcollector ITSELF a private
+  ## mount, over-broadening /run; verified empirically that make-private cannot undo
+  ## a shared-parent mount's prior propagation.
+  mount --make-private -- "${per_uid_dir}"
+  printf '%s\n' "$0: INFO: '${per_uid_dir}' mounted nosymfollow." >&2
+}
+
+## Auto-run only when executed directly: NOT when sourced (unit tests, where
+## was_executed is false), and NOT when the body is INLINED into another
+## executable. was_executed alone cannot tell the inlined case apart -- there
+## BASH_SOURCE[0] and $0 are both the host script -- so a host that inlines this
+## (dist-installer-cli-standalone) sets 'per_uid_runtime_mount_no_autorun' before
+## the inlined region to keep the inlined copy inert, regardless of the host's
+## name or how it is launched. BASH_SOURCE[0] is defaulted so a stdin / 'bash -c'
+## host under nounset does not abort here.
+if [ -z "${per_uid_runtime_mount_no_autorun:-}" ] \
+  && was_executed "${BASH_SOURCE[0]-}"; then
+  per_uid_runtime_mount_main "$@"
+fi

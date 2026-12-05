@@ -65,15 +65,23 @@ output_cmd_set() {
    fi
 }
 
-## Echo $SHELLOPTS with 'xtrace' present exactly once, for passing to a re-exec
-## that resets the environment so the child re-enables xtrace.
+## Set shellopts_with_xtrace_out to $SHELLOPTS with 'xtrace' present exactly once,
+## for a re-exec (sudo / flock) that resets the environment so the child re-enables
+## xtrace. A FIXED output variable, NOT stdout a caller captures with $(...): a
+## command-substitution subshell without inherit_errexit (OFF by default) UNSETS
+## errexit, so the captured SHELLOPTS would silently drop 'errexit' and the re-exec'd
+## command would run FAIL-OPEN. Assigning in the caller's own shell reads the real
+## $SHELLOPTS, so errexit survives regardless of the caller's shopt state.
+# shellcheck disable=SC2034  # shellopts_with_xtrace_out read by callers (re-exec SHELLOPTS)
 shellopts_with_xtrace() {
    case ":${SHELLOPTS-}:" in
       *:xtrace:*)
-         printf '%s' "${SHELLOPTS-}"
+         printf -v shellopts_with_xtrace_out '%s' "${SHELLOPTS-}"
          ;;
       *)
-         printf '%s' "${SHELLOPTS-}:xtrace"
+         ## ':+' so an empty/unset SHELLOPTS yields 'xtrace', not ':xtrace' (a
+         ## leading colon is an empty option token -> 'bash: : invalid option name').
+         printf -v shellopts_with_xtrace_out '%s' "${SHELLOPTS:+${SHELLOPTS}:}xtrace"
          ;;
    esac
 }

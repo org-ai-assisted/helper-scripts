@@ -7,6 +7,9 @@
 
 ## style-ok: R-010 -- sourced library.
 
+# shellcheck source=./live-boot-cmdline.bsh
+source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/live-boot-cmdline.bsh
+
 ## Helpers for managing a writable boot partition for ISO persistent mode.
 
 ## Used to validate if a word can be placed into grub.cfg unquoted.
@@ -16,6 +19,17 @@ persistent_boot_safe_token_re='^[A-Za-z0-9._:/=,@%!+-]+$'
 persistent_boot_label_re='^[A-Za-z0-9._-]+$'
 
 persistent_boot_uuid_re='^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$'
+
+## Render an untrusted value safe for a SINGLE-LINE log message. sanitize-string
+## (stdisplay) strips ANSI/markup but PRESERVES newlines, so a crafted value
+## could still forge a second log line; collapse CR/newline to '?' here too.
+persistent_boot_log_safe() {
+   local safe
+   safe="$("${HELPER_SCRIPTS_PATH:-}"/usr/bin/sanitize-string -- nolimit "$1")"
+   safe="${safe//$'\r'/?}"
+   safe="${safe//$'\n'/?}"
+   printf '%s' "${safe}"
+}
 
 ## Generate a base kernel command line.
 persistent_boot_cmdline() {
@@ -28,11 +42,11 @@ persistent_boot_cmdline() {
    luks_uuid="${2:-}"
 
    if ! [[ "${overlay_label}" =~ ${persistent_boot_label_re} ]]; then
-      printf '%s\n' "persistent-boot: refusing unsafe overlay label '$(sanitize-string -- nolimit "${overlay_label}")'." >&2
+      printf '%s\n' "persistent-boot: refusing unsafe overlay label '$(persistent_boot_log_safe "${overlay_label}")'." >&2
       return 1
    fi
    if [ -n "${luks_uuid}" ] && ! [[ "${luks_uuid}" =~ ${persistent_boot_uuid_re} ]]; then
-      printf '%s\n' "persistent-boot: refusing malformed luks uuid '$(sanitize-string -- nolimit "${luks_uuid}")'." >&2
+      printf '%s\n' "persistent-boot: refusing malformed luks uuid '$(persistent_boot_log_safe "${luks_uuid}")'." >&2
       return 1
    fi
 
@@ -54,20 +68,29 @@ persistent_boot_cmdline() {
       printf '%s\n' "persistent-boot: could not read boot kernel command line." >&2
       return 1
    fi
+   local grub_default="${PERSISTENT_BOOT_GRUB_DEFAULT:-/etc/default/grub}"
    orig_cmdline="$(
+      ## style-ok: R-011 -- errexit/nounset off only inside this grub-config subshell.
       set +o errexit
       set +o nounset
-      source /etc/default/grub
-      for cfg in /etc/default/grub/*; do
+      ## Mirror grub-mkconfig: the config is the '${grub_default}' FILE plus the
+      ## '${grub_default}.d/*.cfg' drop-ins -- NOT '${grub_default}/*' (the file
+      ## is not a directory; that glob stayed literal and errored).
+      if [ -f "${grub_default}" ]; then
+         source "${grub_default}"
+      fi
+      for cfg in "${grub_default}.d"/*.cfg; do
+         [ -e "${cfg}" ] || continue
          source "${cfg}"
       done
+      # shellcheck disable=SC2154  # GRUB_CMDLINE_LINUX* set by the sourced /etc/default/grub
       printf '%s' "${GRUB_CMDLINE_LINUX# }${GRUB_CMDLINE_LINUX:+ }${GRUB_CMDLINE_LINUX_DEFAULT# }"
    )"
    if [ -z "${orig_cmdline}" ]; then
       printf '%s\n' "persistent-boot: could not extract base kernel command line." >&2
       return 1
    fi
-   read -r -a boot_token_list <<< "${boot_token}"
+   read -r -a boot_token_list <<< "${boot_cmdline}"
    read -r -a orig_token_list <<< "${orig_cmdline}"
 
    volume_label=''
@@ -82,7 +105,7 @@ persistent_boot_cmdline() {
          ## Remove 'live:CDLABEL='
          volume_label="${volume_label#*=}"
          if ! [[ "${volume_label}" =~ ${persistent_boot_label_re} ]]; then
-            printf '%s\n' "persistent-boot: volume label '$(sanitize-string -- nolimit "${volume_label}")' contains illegal characters." >&2
+            printf '%s\n' "persistent-boot: volume label '$(persistent_boot_log_safe "${volume_label}")' contains illegal characters." >&2
             return 1
          fi
          break
@@ -93,15 +116,29 @@ persistent_boot_cmdline() {
       return 1
    fi
 
-   ## FIXME: Code duplication with derivative-maker/help-steps/dm-raw-to-iso.
-   iso_cmdline="rd.live.overlay.overlayfs=1 splash rd.live.image root=live:CDLABEL=${volume_label} rd.live.dir=live rd.live.squashimg=filesystem.squashfs iso-scan/filename=\${iso_path}"
+   iso_cmdline="$(live_boot_base_iso_cmdline "${volume_label}")"
 
    out="${iso_cmdline}"
+   ## Base tokens are whitespace-split. GRUB_CMDLINE hardening options are
+   ## quote-free, so a quoted value with spaces does not occur; do NOT add
+   ## quote-aware re-tokenizing (it reinvents a shell parser). A token bearing
+   ## an unsafe char -- including a stray quote fragment -- is dropped whole.
    for token in "${orig_token_list[@]}"; do
       if ! [[ "${token}" =~ ${persistent_boot_safe_token_re} ]]; then
-         printf '%s\n' "persistent-boot: dropping unsafe cmdline token '$(sanitize-string -- nolimit "${token}")'." >&2
+         printf '%s\n' "persistent-boot: dropping unsafe cmdline token '$(persistent_boot_log_safe "${token}")'." >&2
          continue
       fi
+      ## The overlay label and the optional LUKS uuid are re-added canonically
+      ## below; rd.live.overlay.reset=1 is DESTRUCTIVE and must ride ONLY the
+      ## confirmation-wrapped RESET entry. Drop any copy arriving from the base
+      ## config so a plain USER/SYSMAINT entry can never silently reset the
+      ## persistent overlay on a normal boot, nor carry a stale/duplicate
+      ## overlay or luks token. (rd.live.overlay.overlayfs is NOT matched here.)
+      case "${token}" in
+         rd.live.overlay.reset | rd.live.overlay.reset=* | rd.live.overlay=* | rd.luks.uuid=*)
+            continue
+            ;;
+      esac
       out+=" ${token}"
    done
    out+=" rd.live.overlay=LABEL=${overlay_label}:/live/overlay"
@@ -318,7 +355,7 @@ persistent_boot_write_grub_cfg() {
       return 1
    fi
    if [[ "${cmdline}" == *[![:print:]]* ]]; then
-      printf '%s\n' "persistent-boot: refusing cmdline '$(sanitize-string -- nolimit "${cmdline}")' because it contains non-printing characters." >&2
+      printf '%s\n' "persistent-boot: refusing cmdline '$(persistent_boot_log_safe "${cmdline}")' because it contains non-printing characters." >&2
       return 1
    fi
    if [ -L "${boot_dir}/grub" ]; then
@@ -337,7 +374,7 @@ persistent_boot_write_grub_cfg() {
          continue
       fi
       if ! [[ "${kernel_version}" =~ ${persistent_boot_safe_token_re} ]]; then
-         printf '%s\n' "persistent-boot: skipping unsafe kernel version '$(sanitize-string -- nolimit "${kernel_version}")'." >&2
+         printf '%s\n' "persistent-boot: skipping unsafe kernel version '$(persistent_boot_log_safe "${kernel_version}")'." >&2
          continue
       fi
       kernel_version_list+=( "${kernel_version}" )
@@ -360,7 +397,12 @@ persistent_boot_write_grub_cfg() {
      'PERSISTENT Mode | SYSMAINT Session!boot-role=sysmaint systemd.unit=sysmaint-boot.target!false'
      'RESET persistent overlay!rd.live.overlay.reset=1!true'
    )
-   {
+   ## A failed write (e.g. ENOSPC) must not rename a truncated file over a
+   ## still-valid grub.cfg. The disk stays full, so the final write also fails
+   ## and the group returns nonzero. Rename only after the writes succeed;
+   ## remove the temp file on failure. (errexit is deliberately NOT used inside:
+   ## bash suppresses it in a subshell evaluated as an if-condition.)
+   if ! {
       printf '%s\n' '## AUTO-GENERATED, do not edit.'
       printf '%s\n' 'set default=0'
       printf '%s\n' 'set timeout=5'
@@ -410,6 +452,12 @@ persistent_boot_write_grub_cfg() {
          printf '%s\n' "  }"
       done
       printf '%s\n' '}'
-   } > "${temp_config_file}"
-   mv --force --no-target-directory -- "${temp_config_file}" "${target_config_file}"
+   } > "${temp_config_file}"; then
+      safe-rm --force -- "${temp_config_file}" 2>/dev/null || true
+      return 1
+   fi
+   if ! mv --force --no-target-directory -- "${temp_config_file}" "${target_config_file}"; then
+      safe-rm --force -- "${temp_config_file}" 2>/dev/null || true
+      return 1
+   fi
 }

@@ -9,6 +9,7 @@ set -o pipefail
 set -o errtrace
 shopt -s inherit_errexit
 shopt -s shift_verbose
+export LC_ALL=C
 
 if [ "$(id -u)" != "0" ]; then
    printf '%s\n' "$0: ERROR: Must run as root."
@@ -21,14 +22,14 @@ cmd_item_list=(
 "--show-valid-after"
 "--show-valid-until"
 "--show-middle-range"
-"--tor-cert-lifetime-valid"
-"--tor-cert-valid-after"
 )
 
 for cmd_item in "${cmd_item_list[@]}" ; do
    printf '%s\n' "cmd_item: anondate ${cmd_item} $*"
-   output="$(anondate "${cmd_item}" "$@")"
-   exit_code="$?"
+   ## A query may legitimately exit non-zero (e.g. no consensus); capture the code
+   ## instead of letting errexit abort the loop.
+   exit_code=0
+   output="$(anondate "${cmd_item}" "$@")" || exit_code="$?"
    printf '%s\n' "output: ${output}"
    printf '%s\n' "exit_code: ${exit_code}"
    printf '%s\n' "----------"
