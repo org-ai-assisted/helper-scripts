@@ -11,6 +11,14 @@ if ! declare -F was_executed >/dev/null; then
    exit 1
 fi
 
+## provides has
+# shellcheck source=../libexec/helper-scripts/has.bsh
+source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/has.bsh || true
+if ! declare -F has >/dev/null; then
+   printf '%s\n' "$0: ERROR: cannot source has.bsh!" >&2
+   exit 1
+fi
+
 ## Generate a CycloneDX software bill of materials describing the currently
 ## installed system using debsbom.
 
@@ -64,10 +72,12 @@ derivative_sbom_generate() {
    ## debsbom is packaged in Debian trixie-backports only; the derivative-maker
    ## build installs it into the image. Fail with a clear message rather than a
    ## bare 'command not found' if it is absent (e.g. a build step regressed and
-   ## stopped installing it).
-   if ! type -P debsbom >/dev/null 2>&1; then
-      printf '%s\n' "${0##*/}: ERROR: required 'debsbom' binary not found on PATH. debsbom is packaged in Debian trixie-backports and is installed into the image by the derivative-maker build. Install it ('apt install debsbom') to generate an SBOM." >&2
-      exit 1
+   ## stopped installing it). 'has' matches the same resolution as the invocation
+   ## below (function/builtin/PATH, and an absolute PATH hit must be executable),
+   ## and 'return' (not 'exit') keeps a sourced caller's shell alive.
+   if ! has debsbom; then
+      printf '%s\n' "${0##*/}: ERROR: required 'debsbom' not available. debsbom is packaged in Debian trixie-backports and is installed into the image by the derivative-maker build. Install it ('apt install debsbom') to generate an SBOM." >&2
+      return 1
    fi
    derivative_sbom_identity
    distro_arch="$(dpkg --print-architecture)"
