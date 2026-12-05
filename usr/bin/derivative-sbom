@@ -61,6 +61,14 @@ derivative_sbom_generate() {
    local debsbom_cmd_list
    out="$1"
    timestamp="${2:-}"
+   ## debsbom is packaged in Debian trixie-backports only; the derivative-maker
+   ## build installs it into the image. Fail with a clear message rather than a
+   ## bare 'command not found' if it is absent (e.g. a build step regressed and
+   ## stopped installing it).
+   if ! type -P debsbom >/dev/null 2>&1; then
+      printf '%s\n' "${0##*/}: ERROR: required 'debsbom' binary not found on PATH. debsbom is packaged in Debian trixie-backports and is installed into the image by the derivative-maker build. Install it ('apt install debsbom') to generate an SBOM." >&2
+      exit 1
+   fi
    derivative_sbom_identity
    distro_arch="$(dpkg --print-architecture)"
    [ -n "${timestamp}" ] || timestamp="$(date --utc +%Y-%m-%dT%H:%M:%S+00:00)"
