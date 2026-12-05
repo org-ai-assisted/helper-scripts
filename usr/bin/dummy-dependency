@@ -104,7 +104,7 @@ Description: dummy-package for '${package_to_replace}'
    ## equivs-build runs dpkg-buildpackage, which EXECS debian/rules from the build dir;
    ## security-misc remount-secure mounts the default /tmp (and /var/tmp) noexec, so a build
    ## there fails "Can't exec debian/rules: Permission denied". remount-secure keeps /var/lib
-   ## exec (dpkg runs maintainer scripts from /var/lib/dpkg/info), and the finished .deb is
+   ## exec (dpkg runs maintainer scripts from its info dir under /var/lib), and the finished .deb is
    ## copied into this same root-owned dir anyway. Ignore any caller TMPDIR for the build base
    ## so a common noexec /tmp in the environment cannot silently reintroduce the failure.
    mkdir --parents -- /var/lib/dummy-dependency
