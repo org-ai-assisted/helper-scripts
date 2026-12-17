@@ -17,16 +17,13 @@ source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/has.bsh
 # shellcheck source=./trace.bsh
 source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/trace.bsh
 
-stecho_bin="${HELPER_SCRIPTS_PATH:-}/usr/bin/stecho"
-sanitize_string_bin="${HELPER_SCRIPTS_PATH:-}/usr/bin/sanitize-string"
-
-## Fall back to $PATH or static functions so dist-installer-cli-standalone
-## works.
-has "${stecho_bin}" || stecho_bin="stecho"
-has "${sanitize_string_bin}" || sanitize_string_bin="sanitize-string"
-
-if ! has "${stecho_bin}" || ! has "${sanitize_string_bin}"; then
-  printf '%s\n' "$0: ERROR: stecho and/or sanitize-string missing ('${stecho_bin}', '${sanitize_string_bin}')."
+## stecho + sanitize-string install into /usr/bin: resolve by bare name so
+## PATH applies (an admin drop-in in /usr/local/bin then shadows them).
+## Same-principal PATH is trusted per developer-meta-files/agents/security.md.
+## Only /usr/libexec helpers keep the ${HELPER_SCRIPTS_PATH:-} prefix
+## (libexec is off PATH by design).
+if ! has stecho || ! has sanitize-string; then
+  printf '%s\n' "$0: ERROR: stecho and/or sanitize-string missing."
   printf '%s\n' "$0: INFO: function_trace:"
   function_trace
   printf '%s\n' "$0: INFO: process_backtrace:"
@@ -154,7 +151,7 @@ log() {
     *)
       ## Avoid recursion into log() on unsupported type; print directly.
       #log bug "Unsupported log type specified: '${log_type}'"
-      "${stecho_bin}" "${0##*/}: [${red}BUG${nocolor}]: Unsupported log type specified: '${log_type}'" >&2
+      stecho "${0##*/}: [${red}BUG${nocolor}]: Unsupported log type specified: '${log_type}'" >&2
       die 1 "Please report this bug."
       return 0
       ;;
@@ -167,14 +164,14 @@ log() {
   fi
   log_level_colorized="[${log_color}${log_type_up}${nocolor}]"
   log_content="${*}"
-  log_content="$(printf '%s' "${log_content}" | "${sanitize_string_bin}" -- "${LOG_MAX_LEN:-nolimit}")"
+  log_content="$(printf '%s' "${log_content}" | sanitize-string -- "${LOG_MAX_LEN:-nolimit}")"
   ## error logs are the minimum and should always be printed, even if
   ## failing to assign a correct log type
   ## send bugs and error to stdout and stderr
   log_full="${log_source_script} ${log_who_ami_maybe-}${log_level_colorized}: ${log_content}"
   case "${log_type}" in
     bug|error)
-      "${stecho_bin}" "${log_full}" >&2
+      stecho "${log_full}" >&2
       return 0
       ;;
     null)
@@ -193,7 +190,7 @@ log() {
   fi
 
   if [ "${should_print}" = 1 ]; then
-    "${stecho_bin}" "${log_full}" >&2
+    stecho "${log_full}" >&2
   fi
 
   return 0

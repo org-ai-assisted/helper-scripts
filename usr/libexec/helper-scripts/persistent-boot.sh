@@ -25,7 +25,10 @@ persistent_boot_uuid_re='^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$'
 ## could still forge a second log line; collapse CR/newline to '?' here too.
 persistent_boot_log_safe() {
    local safe
-   safe="$("${HELPER_SCRIPTS_PATH:-}"/usr/bin/sanitize-string -- nolimit "$1")"
+   ## Bare name: sanitize-string installs in /usr/bin (on PATH); a /usr/local/bin
+   ## admin drop-in then shadows it. Only /usr/libexec helpers keep the
+   ## ${HELPER_SCRIPTS_PATH:-} prefix (libexec is off PATH by design).
+   safe="$(sanitize-string -- nolimit "$1")"
    safe="${safe//$'\r'/?}"
    safe="${safe//$'\n'/?}"
    printf '%s' "${safe}"
