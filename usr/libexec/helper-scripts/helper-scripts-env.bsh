@@ -31,7 +31,9 @@ case ":${PATH}:" in
     ## already prepended; nothing to do
     ;;
   *)
-    PATH="${HELPER_SCRIPTS_PATH}/usr/bin:${HELPER_SCRIPTS_PATH}/usr/sbin:${PATH}"
+    ## No ':${PATH}' suffix when PATH is empty -- a trailing colon is an empty
+    ## element = cwd on PATH, so a bare name would run from the (untrusted) cwd.
+    PATH="${HELPER_SCRIPTS_PATH}/usr/bin:${HELPER_SCRIPTS_PATH}/usr/sbin${PATH:+:${PATH}}"
     ;;
 esac
 export PATH
