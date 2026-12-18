@@ -126,8 +126,8 @@ def extract_build_depends(
             if not name:
                 continue
             assert "version" in relation
-            assert isinstance(relation["version"], str)
-            version_field: tuple[str] = relation.get("version")
+            assert isinstance(relation["version"], tuple)
+            version_field: tuple[str, str] = relation.get("version")
             assert len(version_field) == 2
             dep_set.add((name, version_field[1]))
     return dep_set
