@@ -179,8 +179,7 @@ if [ ! "$(printf '%s\n' "test" "" | stcatn | wc -l)" = "2" ]; then
 fi
 
 mkdir --parents -- "${HOME}/suspicious-unicode-tests-temp-folder/suspicious-whitespace-test"
-whitespace_content=$'\n \n '
-printf '%s' "${whitespace_content}" | sponge -- "${HOME}/suspicious-unicode-tests-temp-folder/suspicious-whitespace-test/1.txt"
+printf "\n \n " | sponge -- "${HOME}/suspicious-unicode-tests-temp-folder/suspicious-whitespace-test/1.txt"
 
 if ! stcatn "${HOME}/suspicious-unicode-tests-temp-folder/suspicious-whitespace-test/1.txt" | unicode-show ; then
   printf '%s\n' "$0: ERROR: 4" >&2

@@ -252,10 +252,6 @@ tor_bootstrap_check() {
       check_tor_bootstrap_status
    fi
 
-   ## REMINDER: an old Tor consensus (likely before a circuit is built) can make
-   ## tor_consensus_time_sanity_check conclude the clock is "fast". This is
-   ## harmless and handled there -- see the REMINDER at the fast verdict.
-
    ## Could be 100% bootstrap process but still no Tor circuit established yet.
 
    if [ "${VM}" = "Workstation" ]; then
@@ -302,16 +298,8 @@ tor_consensus_time_sanity_check() {
       fi
       if [ "${current_unixtime}" -ge "${tor_consensus_valid_until_unixtime}" ]; then
          clock_tor_consensus_check_result="fast"
-         ## REMINDER: a stale Tor consensus (common before a circuit is built,
-         ## e.g. Tor still on an old consensus after the gateway was offline)
-         ## produces this same "fast" verdict even when the clock is correct.
-         ## Harmless: the clock is only ever corrected forward by anondate-set
-         ## (forward-only + minimum-time floored), so a past consensus can never
-         ## move it, and a confirmed circuit short-circuits to success. This
-         ## message is advisory only.
          clock_tor_consensus_check_msg="The clock might be too fast (faster than consensus/valid-until ${tor_consensus_valid_until_output}), \
-OR the Tor consensus might be outdated (a fresh one might not be downloaded yet). \
-Harmless either way: the clock is only ever corrected forward via anondate-set."
+OR the Tor consensus might be outdated (a fresh one might not be downloaded yet)."
       else
          true
       fi
@@ -333,13 +321,6 @@ Harmless either way: the clock is only ever corrected forward via anondate-set."
    else
       output_cmd "Tor Consensus Time Sanity Check: ${clock_tor_consensus_check_msg}"
    fi
-
-   ## REMINDER: when Tor cannot fetch a consensus the valid-after/valid-until
-   ## exit codes can be zero while the output is empty. That empty case is the
-   ## "noneyet" branch above (exit 2, retry) -- deliberately NOT a hard error:
-   ## sdwdate self-heals on retry and a confirmed circuit is the ground truth,
-   ## so parsing tor_bootstrap_status to tell a transient missing consensus from
-   ## a real failure is unnecessary.
 }
 
 connectivity_test() {

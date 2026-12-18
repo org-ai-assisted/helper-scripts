@@ -20,12 +20,8 @@ if ! declare -F was_executed >/dev/null; then
 fi
 
 delete_consensus_files() {
-   ## Override point; unset resolves to the production path.
    local tor_dir="${TOR_DIR:-/var/lib/tor}"
 
-   ## Both the verified AND the unverified microdesc consensus must go: anondate
-   ## --prefer-verified / --unverified-only reads unverified-microdesc-consensus,
-   ## so leaving it makes a "cold cache" reset not actually cold.
    safe-rm --force -- "${tor_dir}/cached-certs"
    safe-rm --force -- "${tor_dir}/cached-microdesc-consensus"
    safe-rm --force -- "${tor_dir}/unverified-microdesc-consensus"
@@ -51,7 +47,6 @@ main() {
    delete_consensus_files
 }
 
-## Only auto-run when executed, not when sourced (unit tests source it).
 if was_executed "${BASH_SOURCE[0]}"; then
    main "$@"
 fi

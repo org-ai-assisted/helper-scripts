@@ -193,10 +193,8 @@ main() {
       exit 112
    fi
 
+   ## For testing.
    if [ -n "${ANONDATE_STATE_FOLDER:-}" ]; then
-      ## Test-only state-folder redirect, applied AFTER the privilege gate above
-      ## so it never bypasses it: only an already-authorized sdwdate/root run
-      ## reaches here. Production leaves it unset.
       anondate_state_folder="${ANONDATE_STATE_FOLDER}"
       mkdir -p -- "${anondate_state_folder}"
    fi
@@ -231,9 +229,6 @@ main() {
 
    if [ "${anondate_get_exit_code}" = "0" ]; then
       output_cmd "INFO: anondate-get returned Tor consensus middle range time or minimum time."
-      ## stdout carries the time to set; require it non-empty only on this path.
-      ## anondate-get emits nothing on its non-0 paths, so checking unconditionally
-      ## would abort errexit before the exit-code dispatch below.
       time_result_human_readable="${anondate_stdout}"
       check_is_not_empty_and_only_one_line time_result_human_readable
       set_date
@@ -245,16 +240,11 @@ main() {
       exit 1
    fi
 
-   ## anondate-get returns 0 (a time to apply) or 1 (error); set_date itself exits 3
-   ## when no forward change is needed. Any OTHER code here means anondate-get could
-   ## not run as expected (missing, wrong privileges, crash) -- report an error
-   ## rather than masking it as a benign "not required".
    output_cmd "ERROR: anondate-get returned unexpected exit code '${anondate_get_exit_code}'."
    exit_code=1
    exit 1
 }
 
-## Only auto-run when executed, not when sourced (unit tests source it).
 if was_executed "${BASH_SOURCE[0]}"; then
    main "$@"
 fi

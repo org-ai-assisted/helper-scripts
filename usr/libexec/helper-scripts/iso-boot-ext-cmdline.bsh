@@ -1,0 +1,19 @@
+#!/bin/bash
+
+## Copyright (C) 2026 - 2026 ENCRYPTED SUPPORT LLC <adrelanos@whonix.org>
+## See the file COPYING for copying conditions.
+
+## AI-Assisted
+
+## style-ok: R-010 -- sourced library.
+
+## Returns the kernel parameters to add to the kernel cmdline when booting a
+## live ISO.
+##
+## REMINDER: These are NOT parameter specific to any form of live mode! These
+## are used both by ISO live and ISO persistent mode.
+iso_boot_ext_cmdline() {
+  local volume_label
+  volume_label="$1"
+  printf '%s' "rd.live.overlay.overlayfs=1 splash rd.live.image root=live:CDLABEL=${volume_label} rd.live.dir=live rd.live.squashimg=filesystem.squashfs iso-scan/filename=\${iso_path}"
+}

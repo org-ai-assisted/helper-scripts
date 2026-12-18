@@ -124,20 +124,24 @@ Arguments:
 
     def test_noblock_unclosed_tag_preserves_line_boundary(self) -> None:
         """
-        In --no-block mode an unclosed HTML construct in one line must not eat
-        that line's trailing newline and splice the next line onto it. A splice
-        merges records (and lets a downstream per-line filter drop a merged
-        record whole), defeating line-by-line mode.
+        Ensure that newlines don't get improperly stripped during sanitization
+        in --no-block mode.
         """
 
+        stdout_buf_internal: BytesIO = BytesIO()
+        stdin_buf_internal: BytesIO = BytesIO()
         stdout_buf: TextIOWrapper = TextIOWrapper(
-            buffer=BytesIO(), encoding="utf-8", newline="\n"
+            buffer=stdout_buf_internal,
+            encoding="utf-8",
+            newline="\n",
+            errors="surrogateescape",
         )
         stdin_buf: TextIOWrapper = TextIOWrapper(
-            buffer=BytesIO(), encoding="utf-8", newline="\n"
+            buffer=stdin_buf_internal,
+            encoding="utf-8",
+            newline="\n",
+            errors="surrogateescape",
         )
-        ## First line ends in an unclosed '<script'; the second must survive on
-        ## its OWN line.
         stdin_buf.write("alpha <script\nbravo line\n")
         stdin_buf.seek(0, 0)
 
@@ -151,36 +155,32 @@ Arguments:
             exit_code: int = sanitize_string_main()
 
         stdout_buf.seek(0, 0)
-        out_lines: list[str] = stdout_buf.read().split("\n")
+        self.assertEqual(stdout_buf.read(), "alpha \nbravo line\n")
         self.assertEqual(exit_code, 0)
-        ## The second record is its own output line, not fused onto the first
-        ## (a splice would yield a single "alpha ... bravo line" element).
-        self.assertIn("bravo line", out_lines)
-        self.assertFalse(
-            any("alpha" in line and "bravo" in line for line in out_lines),
-            f"records must not be spliced onto one line: {out_lines!r}",
-        )
 
     def test_noblock_delimiter_counts_against_max_length(self) -> None:
         """
-        In --no-block mode the re-emitted line delimiter is an output character
-        and must be charged to max_length. A stream of newline-only (or short)
-        lines must not exceed the cap: each empty body subtracts 0, so without
-        counting the delimiter the budget would never be reached and the cap is
-        defeated unboundedly.
+        Ensure that newlines in text sanitized by --no-block are counted
+        against the maximum output length.
         """
 
         for untrusted_input, expected in (
-            ## Ten blank lines, cap 5 -> exactly 5 delimiters, no more.
             ("\n" * 10, "\n\n\n\n\n"),
-            ## Short non-empty lines, cap 5 -> 3 bodies + 2 delimiters = 5.
             ("a\n" * 7, "a\na\na"),
         ):
+            stdout_buf_internal: BytesIO = BytesIO()
+            stdin_buf_internal: BytesIO = BytesIO()
             stdout_buf: TextIOWrapper = TextIOWrapper(
-                buffer=BytesIO(), encoding="utf-8", newline="\n"
+                buffer=stdout_buf_internal,
+                encoding="utf-8",
+                newline="\n",
+                errors="surrogateescape",
             )
             stdin_buf: TextIOWrapper = TextIOWrapper(
-                buffer=BytesIO(), encoding="utf-8", newline="\n"
+                buffer=stdin_buf_internal,
+                encoding="utf-8",
+                newline="\n",
+                errors="surrogateescape",
             )
             stdin_buf.write(untrusted_input)
             stdin_buf.seek(0, 0)
@@ -195,15 +195,8 @@ Arguments:
                 exit_code: int = sanitize_string_main()
 
             stdout_buf.seek(0, 0)
-            output: str = stdout_buf.read()
+            self.assertEqual(stdout_buf.read(), expected)
             self.assertEqual(exit_code, 0)
-            self.assertLessEqual(
-                len(output),
-                5,
-                f"output {output!r} exceeds max_length "
-                f"for {untrusted_input!r}",
-            )
-            self.assertEqual(output, expected)
 
     def test_broken_pipe(self) -> None:
         """

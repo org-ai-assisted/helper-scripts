@@ -174,9 +174,8 @@ def register_tree(
 
 def root_bom_ref(base: dict[str, CDX_TYPE]) -> str | None:
     """
-    Return the 'bom-ref' of the base SBOM's root component
-    (metadata.component), or None if there is no referenceable root. A
-    component with no 'bom-ref' cannot anchor a CycloneDX dependency graph.
+    Returns the 'bom-ref' of the base SBOM's metadata.component if possible,
+    otherwise returns None.
     """
 
     metadata: CDX_TYPE = base.get("metadata")
@@ -192,10 +191,8 @@ def wire_root_dependencies(
     base: dict[str, CDX_TYPE], root_ref: str, new_refs: list[str]
 ) -> None:
     """
-    Add each bom-ref in new_refs to the 'dependsOn' of the root component's
-    entry in base['dependencies'], deduplicated and order-preserving. Create
-    the 'dependencies' array and/or the root entry if absent. Terminates the
-    program if an existing structure has the wrong JSON type.
+    Adds all bom-refs in new_refs to the base SBOM's root component's
+    dependency list.
     """
 
     dependency_list: CDX_TYPE = base.get("dependencies")
@@ -231,32 +228,28 @@ def wire_root_dependencies(
 
 
 def register_service_refs(
-    services: CDX_TYPE,
+    service_list: CDX_TYPE,
     location_str: str,
     ref_set: set[str],
 ) -> None:
     """
-    Reserve the 'bom-ref' of every service (and nested service) in the base.
-
-    Services are preserved verbatim in the output, so a fragment component that
-    reused a base service's 'bom-ref' would produce two objects sharing one
-    reference and violate BOM-wide 'bom-ref' uniqueness. Registering the service
-    references here makes that collision fail closed. Only references are
-    reserved (services carry no purl/hash); services themselves are untouched.
+    Keep track of any bom-refs defined by services in the root ref so that we
+    can detect if any other bom-refs conflict with them.
     """
 
-    if services is None:
+    if service_list is None:
         return
-    if not isinstance(services, list):
+    if not isinstance(service_list, list):
         die(f"{location_str}: 'services' is not a JSON array")
-    for service in services:
+    for service in service_list:
         if not isinstance(service, dict):
             die(f"{location_str}: service is not a JSON object")
         ref: str | None = str_field(service, "bom-ref")
         if ref is not None:
             if ref in ref_set:
                 die(
-                    f"{location_str}: bom-ref '{ref}' is defined more than once"
+                    f"{location_str}: bom-ref '{ref}' is defined more than "
+                    "once"
                 )
             ref_set.add(ref)
         register_service_refs(
@@ -266,7 +259,7 @@ def register_service_refs(
         )
 
 
-# pylint: disable=too-many-locals, too-many-branches
+# pylint: disable=too-many-locals, too-many-branches, too-many-statements
 def main() -> NoReturn:
     """
     Main function.
@@ -314,11 +307,6 @@ def main() -> NoReturn:
     purl_set: set[str] = set()
     ref_set: set[str] = set()
     hash_set: set[str] = set()
-    ## Seed the duplicate-detection state from the base on the SAME validating
-    ## footing as fragments (register_tree): an internally-inconsistent base
-    ## (duplicate purl/bom-ref) is by definition not mergeable and must fail
-    ## closed, not pass silently. The hash of every component is computed either
-    ## way, so validating here costs nothing measurable.
     metadata: CDX_TYPE = base.get("metadata")
     if isinstance(metadata, dict) and isinstance(
         metadata.get("component"), dict
@@ -328,11 +316,8 @@ def main() -> NoReturn:
         )
     for component in component_list:
         register_tree(component, "base SBOM", purl_set, ref_set, hash_set)
-    ## Base services are passed through unchanged; reserve their references too so
-    ## a fragment cannot reuse one and break BOM-wide 'bom-ref' uniqueness.
     register_service_refs(base.get("services"), "base SBOM", ref_set)
 
-    fragment_root_refs: list[str] = []
     seen_fragment_refs: set[str] = set()
     for name in fragment_name_list:
         fragment_path: Path = Path(fragments_dir, name)
@@ -350,11 +335,12 @@ def main() -> NoReturn:
         )
         if not isinstance(fragment_data, dict):
             die(f"'{fragment_path}': not a JSON object")
-        ## Merging an integrated SBOM's own dependency graph is out of scope
-        ## (no fragment producer emits one). Refuse rather than silently drop
-        ## the data it would carry.
         fragment_dependencies: CDX_TYPE = fragment_data.get("dependencies")
-        if isinstance(fragment_dependencies, list) and fragment_dependencies:
+        if isinstance(fragment_dependencies, list) and len(
+            fragment_dependencies
+        ) > 0:
+            ## None of our fragment generaters create fragments with a
+            ## "dependencies" key yet.
             die(
                 f"'{fragment_path}': merging integrated SBOM dependency "
                 + "graphs is unsupported"
@@ -370,29 +356,17 @@ def main() -> NoReturn:
                 hash_set,
             )
             component_list.append(component)
-            ## Wire each top-level fragment component into the root's
-            ## dependency graph. A component without a 'bom-ref' cannot be
-            ## referenced, so it stays in components[] but out of the graph.
-            ## A scope=excluded component (e.g. a build-time-only dependency)
-            ## is recorded for transparency but MUST NOT enter the runtime
-            ## dependency graph -- a scanner must not read a build-only tool as
-            ## shipped runtime attack surface. It too stays in components[],
-            ## out of the graph.
             component_ref: str | None = str_field(component, "bom-ref")
             if (
                 component_ref is not None
                 and str_field(component, "scope") != "excluded"
                 and component_ref not in seen_fragment_refs
             ):
-                fragment_root_refs.append(component_ref)
                 seen_fragment_refs.add(component_ref)
 
-    ## The root component (metadata.component) is the subject of the SBOM.
-    ## Record that it depends on the integrated fragment components so they
-    ## are reachable in the dependency graph, not orphaned in components[].
     root_ref: str | None = root_bom_ref(base)
-    if root_ref is not None and fragment_root_refs:
-        wire_root_dependencies(base, root_ref, fragment_root_refs)
+    if root_ref is not None and len(seen_fragment_refs) > 0:
+        wire_root_dependencies(base, root_ref, list(seen_fragment_refs))
 
     output = json.dumps(base, indent=2, ensure_ascii=False) + "\n"
     sys.stdout.write(output)

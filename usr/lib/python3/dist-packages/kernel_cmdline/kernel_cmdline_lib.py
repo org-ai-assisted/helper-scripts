@@ -19,16 +19,22 @@ _kernel_cmdline_path_list: list[tuple[Path, bool]] = [
     (Path("/proc/cmdline"), False),
     (Path("/proc/1/cmdline"), True),
 ]
+_last_cmdline_path_list: list[tuple[Path, bool]] | None = None
 
 
-def _parse_kernel_cmdline(
-    cmdline_path_list: list[tuple[Path, bool]],
-) -> list[str] | None:
+def _read_kernel_cmdline(
+    cmdline_path_list: list[tuple[Path, bool]] | None = None,
+) -> bool:
     """
     Reads the kernel command line from the first readable cmdline file and
-    splits it into individual parameters. Returns the parameter list, or None
-    if no candidate file was readable. Pure: does not touch the module cache.
+    splits it into individual parameters.
     """
+
+    global _kernel_param_list
+    global _kernel_cmdline_read
+
+    if cmdline_path_list is None:
+        cmdline_path_list = _kernel_cmdline_path_list
 
     kernel_cmdline: str | None = None
     is_nul_separated: bool = False
@@ -41,35 +47,13 @@ def _parse_kernel_cmdline(
             ## Try the next potential file.
             pass
     if kernel_cmdline is None:
-        return None
+        return False
     separator: str = "\0" if is_nul_separated else " "
-    ## Strip BEFORE filtering: a whitespace-only chunk (e.g. the trailing
-    ## newline /proc/cmdline emits) must drop out, not survive as an empty "".
-    return [
+    _kernel_param_list = [
         stripped
         for x in kernel_cmdline.split(separator)
         if (stripped := x.strip()) != ""
     ]
-
-
-def _read_kernel_cmdline(
-    cmdline_path_list: list[tuple[Path, bool]] | None = None,
-) -> bool:
-    """
-    Populates the process-global cache from the default cmdline paths (the
-    kernel command line is immutable, so caching it once is safe).
-    """
-
-    global _kernel_param_list
-    global _kernel_cmdline_read
-
-    if cmdline_path_list is None:
-        cmdline_path_list = _kernel_cmdline_path_list
-
-    param_list: list[str] | None = _parse_kernel_cmdline(cmdline_path_list)
-    if param_list is None:
-        return False
-    _kernel_param_list = param_list
     _kernel_cmdline_read = True
     return True
 
@@ -79,35 +63,29 @@ def get_kernel_param(
     cmdline_path_list: list[tuple[Path, bool]] | None = None,
 ) -> str | bool:
     """
-    Searches for the requested kernel parameter. If it is present and has a
-    value assigned, returns the value. If it is present and has no value
-    assigned, returns True. If it is not present, returns False.
-
-    With the default paths the parsed command line is cached process-wide. An
-    explicit cmdline_path_list is parsed fresh on every call and never consults
-    or populates that cache, so each call honors the paths it was given.
+    Searches for the requested kernel parameter in _kernel_param_list. If it
+    is present and has a value assigned, returns the value. If it is present
+    and has no value assigned, returns True. If it is not present, returns
+    False.
     """
 
-    param_list: list[str]
-    if cmdline_path_list is not None:
-        parsed: list[str] | None = _parse_kernel_cmdline(cmdline_path_list)
-        if parsed is None:
+    global _last_cmdline_path_list
+    global _kernel_cmdline_read
+
+    if cmdline_path_list != _last_cmdline_path_list:
+        _kernel_cmdline_read = False
+        _last_cmdline_path_list = cmdline_path_list
+
+    if not _kernel_cmdline_read:
+        if not _read_kernel_cmdline(cmdline_path_list):
             return False
-        param_list = parsed
-    else:
-        if not _kernel_cmdline_read:
-            if not _read_kernel_cmdline():
-                return False
-        param_list = _kernel_param_list
 
     out_val: str | bool = False
 
-    for kernel_param in param_list:
+    for kernel_param in _kernel_param_list:
         if kernel_param == param_name:
             out_val = True
         elif kernel_param.startswith(f"{param_name}="):
-            bit_list: list[str] = kernel_param.split("=", maxsplit=1)
-            assert len(bit_list) == 2
-            out_val = bit_list[1]
+            out_val = kernel_param[len(param_name) + 1 :]
 
     return out_val

@@ -17,13 +17,9 @@ it cannot move the cursor, run a command, reach the clipboard, or make the
 terminal reply. So the allow-list defends against escape-sequence INJECTION, not
 against text merely styled to mislead.
 
-Two SGR attributes are parameterless, unambiguous "hide" toggles, so they are
-excluded despite being render-only:
-
-- conceal (`8`): hides text outright.
-- inverse (`7`): swaps foreground/background.
-
-Their resets (`27`/`28`) stay -- they only reveal text.
+One SGR attributes is a parameterless, unambiguous "hide" toggle: conceal
+(`8`). It hides text outright, so it is excluded despite being render-only.
+Its reset (`28`) stays, as it only reveals text.
 
 Not defended (documented, not blocked): COLOR can hide text by rendering it on a
 matching background. Two sub-cases differ in detectability:
@@ -53,6 +49,6 @@ allow-list is not narrowed per depth.
 
 Kept despite a weaker spoof argument: faint (`2`), blink (`5`) and strike (`9`)
 leave text READABLE -- faint dims it, blink flickers it, strike only decorates
-it -- so they are not the hide/swap class that `7`/`8` were. The "styling could
+it -- so they are not the hide class that `8` was. The "styling could
 editorialize a verdict" (or "too dim to read") concern applies equally to color,
 bold and italic; it is not specific to these codes, so they stay allowed.

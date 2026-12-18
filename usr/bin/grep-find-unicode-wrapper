@@ -34,17 +34,6 @@ command -v sort >/dev/null
 ## options such as for example '--recursive'. It remains the responsibility of
 ## the user to use end-of-options.
 
-## stdin support: when stdin is the input, the four sequential greps below
-## would each try to read the same pipe, but only the first can consume it --
-## the rest see EOF and silently miss trojan codepoints (third grep) and NUL /
-## ASCII control bytes (fourth), so the scanner would report "clean" on a
-## suspicious stream. Buffer stdin into a tempfile and scan that file instead.
-## A tempfile, not a variable: bash drops NUL bytes from variables and the
-## fourth grep scans for NULs; pipes are not seekable, so we cannot rewind.
-##
-## stdin is the input for the no-path-operand spellings: no arguments at all,
-## or only the stdin operands '-' / '--'. A '-' mixed with real paths is NOT
-## buffered (grep still scans the real paths); pipe stdin on its own.
 stdin_tmpfile=""
 cleanup() {
   if [ -n "${stdin_tmpfile}" ]; then
@@ -53,14 +42,16 @@ cleanup() {
 }
 trap cleanup EXIT
 
+## If there are no positional arguments, read stdin into a tempfile and scan
+## that. (We can't scan it directly since we have multiple greps and pipes
+## can't be rewound.)
 stdin_mode="yes"
 for arg in "$@"; do
   case "${arg}" in
-    -|--)
-      ## stdin spelling; keep scanning the remaining operands.
+    -*)
       ;;
     *)
-      ## a real path or grep option: grep reads files, not the pipe.
+      ## Positional arguments are always file paths in this context.
       stdin_mode="no"
       break
       ;;
@@ -68,16 +59,12 @@ for arg in "$@"; do
 done
 
 if [ "${stdin_mode}" = "yes" ]; then
-  ## Fail distinctly (exit 2, the error code) if the buffer cannot be made:
-  ## exit 1 would be indistinguishable from "scanned, nothing found".
   if ! stdin_tmpfile="$(mktemp)"; then
     printf '%s\n' "$0: ERROR: could not create tempfile to buffer stdin." >&2
     exit 2
   fi
   cat > "${stdin_tmpfile}"
-  ## Pass the buffer after '--' so a tempfile path that looks like a grep
-  ## option (e.g. a relative TMPDIR) is treated as the file operand.
-  set -- -- "${stdin_tmpfile}"
+  set -- "$@" -- "${stdin_tmpfile}"
 fi
 
 ## --binary-files=text - required to find backspace and null character
@@ -87,16 +74,13 @@ grep_args=(
   --binary-files=text
 )
 
-## Greps exit 1 on no-match (expected), so errexit must be off here: let
-## check_grep_status see the real rc instead of the shell aborting on no-match.
-## style-ok: R-011 -- deliberate, scoped errexit toggle around these greps.
-set +o errexit
+grep_status=0
+one="$(LC_ALL=C grep "${grep_args[@]}" --perl-regexp '[^\x00-\x7F]' "$@")" || grep_status="$?"
+check_grep_status "${grep_status}"
 
-one="$(LC_ALL=C grep "${grep_args[@]}" --perl-regexp '[^\x00-\x7F]' "$@")"
-check_grep_status "$?"
-
-two="$(LC_ALL=C grep "${grep_args[@]}" --perl-regexp "[^[:ascii:]]" "$@")"
-check_grep_status "$?"
+grep_status=0
+two="$(LC_ALL=C grep "${grep_args[@]}" --perl-regexp "[^[:ascii:]]" "$@")" || grep_status="$?"
+check_grep_status "${grep_status}"
 
 ## https://access.redhat.com/security/vulnerabilities/RHSB-2021-007
 ## https://lintian.debian.org/tags/unicode-trojan
@@ -117,6 +101,7 @@ check_grep_status "$?"
 ##
 ## sha512sum testfile
 ## 0196f0043f8a77fb1d757acae601b460026b02857341c3ec407fbf0a88471882eae5beaa517afebabc63fabe21c84d10a2a67f9655ea2026d9b9b8f61969f585
+grep_status=0
 three="$(LC_ALL=C grep "${grep_args[@]}" --fixed-strings \
   -e $'\xD8\x9C' \
   -e $'\xE2\x80\x8E' \
@@ -130,14 +115,13 @@ three="$(LC_ALL=C grep "${grep_args[@]}" --fixed-strings \
   -e $'\xE2\x81\xA7' \
   -e $'\xE2\x81\xA8' \
   -e $'\xE2\x81\xA9' \
-  "$@")"
-check_grep_status "$?"
+  "$@")" || grep_status="$?"
+check_grep_status "${grep_status}"
 
 ## ASCII control characters.
-four="$(LC_ALL=C grep "${grep_args[@]}" --perl-regexp '[\x00-\x08\x0B-\x1F\x7F]' "$@")"
-check_grep_status "$?"
-
-set -o errexit
+grep_status=0
+four="$(LC_ALL=C grep "${grep_args[@]}" --perl-regexp '[\x00-\x08\x0B-\x1F\x7F]' "$@")" || grep_status="$?"
+check_grep_status "${grep_status}"
 
 #result="\
 #$one
@@ -155,9 +139,10 @@ output_message="$(
   done | sort --unique
 )"
 
-## Report stdin matches as grep does, not as the internal tempfile path.
+## grep reports an stdin match as '(standard input)' when using
+## --files-with-matches.
 if [ -n "${stdin_tmpfile}" ]; then
-  output_message="${output_message//${stdin_tmpfile}/(standard input)}"
+  output_message="${output_message//"${stdin_tmpfile}"/(standard input)}"
 fi
 
 if [ "${output_message}" = "" ]; then

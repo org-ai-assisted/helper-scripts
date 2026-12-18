@@ -266,7 +266,6 @@ main() {
    parse_cmd_options "$@"
 }
 
-## Only auto-run when executed, not when sourced (unit tests source it).
 if was_executed "${BASH_SOURCE[0]}"; then
    main "$@"
 fi

@@ -7,8 +7,8 @@
 
 ## style-ok: R-010 -- sourced library.
 
-# shellcheck source=./live-boot-cmdline.bsh
-source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/live-boot-cmdline.bsh
+# shellcheck source=./iso-boot-ext-cmdline.bsh
+source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/iso-boot-ext-cmdline.bsh
 
 ## Helpers for managing a writable boot partition for ISO persistent mode.
 
@@ -20,16 +20,14 @@ persistent_boot_label_re='^[A-Za-z0-9._-]+$'
 
 persistent_boot_uuid_re='^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$'
 
-## Render an untrusted value safe for a SINGLE-LINE log message. sanitize-string
-## (stdisplay) strips ANSI/markup but PRESERVES newlines, so a crafted value
-## could still forge a second log line; collapse CR/newline to '?' here too.
 persistent_boot_log_safe() {
    local safe
    ## Bare name: sanitize-string installs in /usr/bin (on PATH); a /usr/local/bin
    ## admin drop-in then shadows it. Only /usr/libexec helpers keep the
    ## ${HELPER_SCRIPTS_PATH:-} prefix (libexec is off PATH by design).
    safe="$(sanitize-string -- nolimit "$1")"
-   safe="${safe//$'\r'/?}"
+   ## stdisplay (used by sanitize-string) already sanitizes out carriage
+   ## returns.
    safe="${safe//$'\n'/?}"
    printf '%s' "${safe}"
 }
@@ -73,20 +71,17 @@ persistent_boot_cmdline() {
    fi
    local grub_default="${PERSISTENT_BOOT_GRUB_DEFAULT:-/etc/default/grub}"
    orig_cmdline="$(
-      ## style-ok: R-011 -- errexit/nounset off only inside this grub-config subshell.
+      ## style-ok: R-011 -- GRUB config may not obey errexit or nounset.
       set +o errexit
       set +o nounset
-      ## Mirror grub-mkconfig: the config is the '${grub_default}' FILE plus the
-      ## '${grub_default}.d/*.cfg' drop-ins -- NOT '${grub_default}/*' (the file
-      ## is not a directory; that glob stayed literal and errored).
       if [ -f "${grub_default}" ]; then
          source "${grub_default}"
       fi
       for cfg in "${grub_default}.d"/*.cfg; do
-         [ -e "${cfg}" ] || continue
+         [ -f "${cfg}" ] || continue
          source "${cfg}"
       done
-      # shellcheck disable=SC2154  # GRUB_CMDLINE_LINUX* set by the sourced /etc/default/grub
+      # shellcheck disable=SC2154
       printf '%s' "${GRUB_CMDLINE_LINUX# }${GRUB_CMDLINE_LINUX:+ }${GRUB_CMDLINE_LINUX_DEFAULT# }"
    )"
    if [ -z "${orig_cmdline}" ]; then
@@ -119,24 +114,14 @@ persistent_boot_cmdline() {
       return 1
    fi
 
-   iso_cmdline="$(live_boot_base_iso_cmdline "${volume_label}")"
+   iso_cmdline="$(iso_boot_ext_cmdline "${volume_label}")"
 
    out="${iso_cmdline}"
-   ## Base tokens are whitespace-split. GRUB_CMDLINE hardening options are
-   ## quote-free, so a quoted value with spaces does not occur; do NOT add
-   ## quote-aware re-tokenizing (it reinvents a shell parser). A token bearing
-   ## an unsafe char -- including a stray quote fragment -- is dropped whole.
    for token in "${orig_token_list[@]}"; do
       if ! [[ "${token}" =~ ${persistent_boot_safe_token_re} ]]; then
          printf '%s\n' "persistent-boot: dropping unsafe cmdline token '$(persistent_boot_log_safe "${token}")'." >&2
          continue
       fi
-      ## The overlay label and the optional LUKS uuid are re-added canonically
-      ## below; rd.live.overlay.reset=1 is DESTRUCTIVE and must ride ONLY the
-      ## confirmation-wrapped RESET entry. Drop any copy arriving from the base
-      ## config so a plain USER/SYSMAINT entry can never silently reset the
-      ## persistent overlay on a normal boot, nor carry a stale/duplicate
-      ## overlay or luks token. (rd.live.overlay.overlayfs is NOT matched here.)
       case "${token}" in
          rd.live.overlay.reset | rd.live.overlay.reset=* | rd.live.overlay=* | rd.luks.uuid=*)
             continue
@@ -400,11 +385,6 @@ persistent_boot_write_grub_cfg() {
      'PERSISTENT Mode | SYSMAINT Session!boot-role=sysmaint systemd.unit=sysmaint-boot.target!false'
      'RESET persistent overlay!rd.live.overlay.reset=1!true'
    )
-   ## A failed write (e.g. ENOSPC) must not rename a truncated file over a
-   ## still-valid grub.cfg. The disk stays full, so the final write also fails
-   ## and the group returns nonzero. Rename only after the writes succeed;
-   ## remove the temp file on failure. (errexit is deliberately NOT used inside:
-   ## bash suppresses it in a subshell evaluated as an if-condition.)
    if ! {
       printf '%s\n' '## AUTO-GENERATED, do not edit.'
       printf '%s\n' 'set default=0'

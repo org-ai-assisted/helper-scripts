@@ -3,6 +3,8 @@
 ## Copyright (C) 2026 - 2026 ENCRYPTED SUPPORT LLC <adrelanos@whonix.org>
 ## See the file COPYING for copying conditions.
 
+## TODO-HUMAN-REVIEWER-ONLY: Not yet reviewed. Will be reviewed once finished.
+
 ## Provision a per-user runtime directory (<base>/<uid>) under a ROOT-OWNED base
 ## (e.g. /run/msgcollector, /run/flocker). Generic primitive, run as root.
 ##
