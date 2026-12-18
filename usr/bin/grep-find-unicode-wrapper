@@ -64,7 +64,12 @@ if [ "${stdin_mode}" = "yes" ]; then
     exit 2
   fi
   cat > "${stdin_tmpfile}"
-  set -- "$@" -- "${stdin_tmpfile}"
+  ## In stdin mode every original arg is a stdin spelling ('-' / '--') or a
+  ## grep-ish option, never a real path. Pass ONLY the buffered tempfile after
+  ## '--': appending it to "$@" leaves a '-' / '--' operand in place, which grep
+  ## then treats as a bogus file operand after end-of-options and errors
+  ## (exit 2) instead of scanning the buffered stream.
+  set -- -- "${stdin_tmpfile}"
 fi
 
 ## --binary-files=text - required to find backspace and null character
