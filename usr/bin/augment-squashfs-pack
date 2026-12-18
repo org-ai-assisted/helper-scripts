@@ -73,6 +73,7 @@ overlay_upperdir_of() {
       ## NOT escape those, so avoiding "printf '%b'" buys us nothing, slows the
       ## script down, and complicates it. Do not attempt to reintroduce a
       ## limited unescape function.
+      ## style-ok: R-030 -- %b decodes the kernel's octal-escaped mountinfo path (see above).
       [ "$(printf '%b' "${mount_point}")" = "${target}" ] || continue
       read -r fstype _ opts <<< "${post}"
       [ "${fstype}" = "overlay" ] || continue
@@ -83,6 +84,7 @@ overlay_upperdir_of() {
          fi
       done
    done < /proc/self/mountinfo
+   ## style-ok: R-030 -- %b decodes the kernel's octal-escaped mountinfo path (see above).
    printf '%b' "${upper}"
 }
 
