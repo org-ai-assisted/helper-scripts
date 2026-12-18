@@ -37,10 +37,17 @@ class TestKernelCmdline(unittest.TestCase):
             "dupval=newval",
             "dupempty=",
             "dupstandalone",
+            "dualequal=ABC=DEF",
+        ]
+        self.alt_expect_param_list: list[str] = [
+            "alt_standalone",
+            "alt_emptyval=",
+            "alt_withval=thealtval",
         ]
         self.tmpdir: str | None = None
         self.space_cmdline_path: Path | None = None
         self.nul_cmdline_path: Path | None = None
+        self.alt_space_cmdline_path: Path | None = None
         super().__init__(*args, **kwargs)
 
     def setUp(self) -> None:
@@ -57,6 +64,11 @@ class TestKernelCmdline(unittest.TestCase):
         self.nul_cmdline_path = Path(self.tmpdir, "nul-cmdline")
         self.nul_cmdline_path.write_text(
             "\0".join(self.expect_param_list) + "\0",
+            encoding="utf-8",
+        )
+        self.alt_space_cmdline_path = Path(self.tmpdir, "alt-space-cmdline")
+        self.alt_space_cmdline_path.write_text(
+            " ".join(self.alt_expect_param_list),
             encoding="utf-8",
         )
 
@@ -224,6 +236,115 @@ class TestKernelCmdline(unittest.TestCase):
                 "dupval=newval", cmdline_path_list
             )
         )
+        self.assertEqual(
+            kernel_cmdline_lib.get_kernel_param(
+                "dualequal", cmdline_path_list
+            ),
+            "ABC=DEF",
+        )
+        self.assertEqual(
+            kernel_cmdline_lib.get_kernel_param(
+                "dualequal=ABC", cmdline_path_list
+            ),
+            "DEF",
+        )
         self.assertFalse(
             kernel_cmdline_lib.get_kernel_param("missing", cmdline_path_list)
         )
+
+    def test_multi_cmdline(self) -> None:
+        """
+        Tests that the kernel command line can be read from multiple sources
+        without requiring an explicit reset.
+        """
+
+        assert self.space_cmdline_path is not None
+        assert self.alt_space_cmdline_path is not None
+
+        self._reset_kernel_param_state()
+        cmdline_path_list: list[tuple[Path, bool]] = [
+            (self.space_cmdline_path, False)
+        ]
+        alt_cmdline_path_list: list[tuple[Path, bool]] = [
+            (self.alt_space_cmdline_path, False)
+        ]
+
+        def primary_cmdline_test() -> None:
+            self.assertTrue(
+                kernel_cmdline_lib.get_kernel_param(
+                    "standalone", cmdline_path_list
+                )
+            )
+            self.assertEqual(
+                kernel_cmdline_lib.get_kernel_param(
+                    "emptyval", cmdline_path_list
+                ),
+                "",
+            )
+            self.assertEqual(
+                kernel_cmdline_lib.get_kernel_param(
+                    "withval", cmdline_path_list
+                ),
+                "theval",
+            )
+            self.assertFalse(
+                kernel_cmdline_lib.get_kernel_param(
+                    "alt_standalone", cmdline_path_list
+                )
+            )
+
+        primary_cmdline_test()
+
+        self.assertTrue(
+            kernel_cmdline_lib.get_kernel_param(
+                "alt_standalone", alt_cmdline_path_list
+            )
+        )
+        self.assertEqual(
+            kernel_cmdline_lib.get_kernel_param(
+                "alt_emptyval", alt_cmdline_path_list
+            ),
+            "",
+        )
+        self.assertEqual(
+            kernel_cmdline_lib.get_kernel_param(
+                "alt_withval", alt_cmdline_path_list
+            ),
+            "thealtval",
+        )
+        self.assertFalse(
+            kernel_cmdline_lib.get_kernel_param(
+                "standalone", alt_cmdline_path_list
+            )
+        )
+
+        ## Re-test the non-alt file to make sure switching back and forth works
+        primary_cmdline_test()
+
+    def test_whitespace_only_tokens_dropped(self) -> None:
+        """
+        Tests that empty and whitespace-only entries in a kernel cmdline are
+        dropped.
+        """
+
+        assert self.tmpdir is not None
+        ws_cmdline_path: Path = Path(self.tmpdir, "ws-cmdline")
+        ws_cmdline_path_list: list[tuple[Path, bool]] = [
+            (ws_cmdline_path, False)
+        ]
+
+        for raw in ("\n", "foo=1 \n", " ", "foo=1\n\n", "foo=1   bar=2"):
+            with self.subTest(raw=raw):
+                self._reset_kernel_param_state()
+                ws_cmdline_path.write_text(raw, encoding="utf-8")
+                self.assertTrue(
+                    kernel_cmdline_lib._read_kernel_cmdline(
+                        ws_cmdline_path_list
+                    )
+                )
+                self.assertNotIn("", kernel_cmdline_lib._kernel_param_list)
+                self.assertFalse(
+                    kernel_cmdline_lib.get_kernel_param(
+                        "", ws_cmdline_path_list
+                    )
+                )

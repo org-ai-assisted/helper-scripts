@@ -70,8 +70,11 @@ class TestSTPrintShell(unittest.TestCase):
         """
         test_dir = os.path.dirname(os.path.abspath(__file__))
         script_dir = os.path.dirname(test_dir)
-        stprint_absolute_path = "../../../../bin/stprint"
-        stprint_absolute_path = str(Path(stprint_absolute_path).resolve())
+        stprint_absolute_path = str(
+            Path(__file__).resolve().parents[5] / "bin" / "stprint"
+        )
+        if not os.path.exists(stprint_absolute_path):
+            self.fail(f"stprint binary not found at {stprint_absolute_path}")
         input_data = ""
         if stdin:
             command = [stprint_absolute_path]

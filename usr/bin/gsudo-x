@@ -39,7 +39,9 @@ fi
 if [ "$(id --user)" != '0' ]; then
   true "INFO: Not running as root. Re-executing using sudo."
   if test -o xtrace; then
-    sudo -- env SHELLOPTS="$(shellopts_with_xtrace)" DISPLAY="${DISPLAY-}" "$0" "$@"
+    shellopts_with_xtrace
+    # shellcheck disable=SC2154
+    sudo -- env SHELLOPTS="${shellopts_with_xtrace_out}" DISPLAY="${DISPLAY-}" "$0" "$@"
   else
     sudo DISPLAY="${DISPLAY-}" -- "$0" "$@"
   fi

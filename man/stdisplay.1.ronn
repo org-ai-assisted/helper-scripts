@@ -121,7 +121,7 @@ Copy standard input to standard output and optionally to a file:
 <code>
 printf '%s' "${untrusted_string}" | sttee<br>
 printf '%s' "${untrusted_string}" | sttee /trusted/file<br>
-sttee /trusted/file < /untrusted/file</br>
+sttee /trusted/file < /untrusted/file<br>
 </code>
 
 Only `stsponge` can sanitize a file in-place:

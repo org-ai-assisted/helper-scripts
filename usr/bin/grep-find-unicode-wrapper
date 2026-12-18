@@ -9,6 +9,9 @@ set -o errexit
 set -o nounset
 set -o errtrace
 set -o pipefail
+shopt -s inherit_errexit
+shopt -s shift_verbose
+export LC_ALL=C
 
 check_grep_status() {
   if [ "$1" = "0" ]; then
@@ -21,6 +24,7 @@ check_grep_status() {
   fi
 }
 
+## style-ok: no-has -- self-contained wrapper, sources no helper-scripts.
 command -v stecho >/dev/null
 command -v sort >/dev/null
 
@@ -30,18 +34,43 @@ command -v sort >/dev/null
 ## options such as for example '--recursive'. It remains the responsibility of
 ## the user to use end-of-options.
 
-## TODO: stdin support is broken. With "$@" empty, grep reads from stdin -
-## but the four grep invocations below run sequentially, so only the FIRST
-## one consumes the piped bytes; the remaining three see EOF and silently
-## report "no match", which can produce a false negative (notably for the
-## RHSB-2021-007 trojan codepoint check at the third grep and the ASCII
-## control / NUL check at the fourth). For now callers must pass a path;
-## if they have stdin they must stage it via mktemp themselves (see
-## unicode-testscript). Fix would be to slurp stdin into a tempfile here
-## when "$#" -eq 0, then 'set -- "$tmpfile"'. A bash variable will not work
-## because variables silently drop NUL bytes and the fourth grep is
-## specifically scanning for NULs. Pipes are not seekable so we cannot rewind
-## between greps either.
+stdin_tmpfile=""
+cleanup() {
+  if [ -n "${stdin_tmpfile}" ]; then
+    safe-rm --force -- "${stdin_tmpfile}"
+  fi
+}
+trap cleanup EXIT
+
+## If there are no positional arguments, read stdin into a tempfile and scan
+## that. (We can't scan it directly since we have multiple greps and pipes
+## can't be rewound.)
+stdin_mode="yes"
+for arg in "$@"; do
+  case "${arg}" in
+    -*)
+      ;;
+    *)
+      ## Positional arguments are always file paths in this context.
+      stdin_mode="no"
+      break
+      ;;
+  esac
+done
+
+if [ "${stdin_mode}" = "yes" ]; then
+  if ! stdin_tmpfile="$(mktemp)"; then
+    printf '%s\n' "$0: ERROR: could not create tempfile to buffer stdin." >&2
+    exit 2
+  fi
+  cat > "${stdin_tmpfile}"
+  ## In stdin mode every original arg is a stdin spelling ('-' / '--') or a
+  ## grep-ish option, never a real path. Pass ONLY the buffered tempfile after
+  ## '--': appending it to "$@" leaves a '-' / '--' operand in place, which grep
+  ## then treats as a bogus file operand after end-of-options and errors
+  ## (exit 2) instead of scanning the buffered stream.
+  set -- -- "${stdin_tmpfile}"
+fi
 
 ## --binary-files=text - required to find backspace and null character
 grep_args=(
@@ -50,13 +79,13 @@ grep_args=(
   --binary-files=text
 )
 
-set +o errexit
+grep_status=0
+one="$(LC_ALL=C grep "${grep_args[@]}" --perl-regexp '[^\x00-\x7F]' "$@")" || grep_status="$?"
+check_grep_status "${grep_status}"
 
-one="$(LC_ALL=C grep "${grep_args[@]}" --perl-regexp '[^\x00-\x7F]' "$@")"
-check_grep_status "$?"
-
-two="$(LC_ALL=C grep "${grep_args[@]}" --perl-regexp "[^[:ascii:]]" "$@")"
-check_grep_status "$?"
+grep_status=0
+two="$(LC_ALL=C grep "${grep_args[@]}" --perl-regexp "[^[:ascii:]]" "$@")" || grep_status="$?"
+check_grep_status "${grep_status}"
 
 ## https://access.redhat.com/security/vulnerabilities/RHSB-2021-007
 ## https://lintian.debian.org/tags/unicode-trojan
@@ -77,6 +106,7 @@ check_grep_status "$?"
 ##
 ## sha512sum testfile
 ## 0196f0043f8a77fb1d757acae601b460026b02857341c3ec407fbf0a88471882eae5beaa517afebabc63fabe21c84d10a2a67f9655ea2026d9b9b8f61969f585
+grep_status=0
 three="$(LC_ALL=C grep "${grep_args[@]}" --fixed-strings \
   -e $'\xD8\x9C' \
   -e $'\xE2\x80\x8E' \
@@ -90,14 +120,13 @@ three="$(LC_ALL=C grep "${grep_args[@]}" --fixed-strings \
   -e $'\xE2\x81\xA7' \
   -e $'\xE2\x81\xA8' \
   -e $'\xE2\x81\xA9' \
-  "$@")"
-check_grep_status "$?"
+  "$@")" || grep_status="$?"
+check_grep_status "${grep_status}"
 
 ## ASCII control characters.
-four="$(LC_ALL=C grep "${grep_args[@]}" --perl-regexp '[\x00-\x08\x0B-\x1F\x7F]' "$@")"
-check_grep_status "$?"
-
-set -o errexit
+grep_status=0
+four="$(LC_ALL=C grep "${grep_args[@]}" --perl-regexp '[\x00-\x08\x0B-\x1F\x7F]' "$@")" || grep_status="$?"
+check_grep_status "${grep_status}"
 
 #result="\
 #$one
@@ -108,22 +137,27 @@ set -o errexit
 #output_message="$(printf '%s' "$result" | sort --unique)"
 
 output_message="$(
-  {
-    [ -n "${one:-}"   ] && printf '%s\n' "$one"   || true
-    [ -n "${two:-}"   ] && printf '%s\n' "$two"   || true
-    [ -n "${three:-}" ] && printf '%s\n' "$three" || true
-    [ -n "${four:-}"  ] && printf '%s\n' "$four"  || true
-  } | sort --unique
+  for match in "${one:-}" "${two:-}" "${three:-}" "${four:-}"; do
+    if [ -n "${match}" ]; then
+      printf '%s\n' "${match}"
+    fi
+  done | sort --unique
 )"
 
-if [ "$output_message" = "" ]; then
+## grep reports an stdin match as '(standard input)' when using
+## --files-with-matches.
+if [ -n "${stdin_tmpfile}" ]; then
+  output_message="${output_message//"${stdin_tmpfile}"/(standard input)}"
+fi
+
+if [ "${output_message}" = "" ]; then
   ## No matches found, therefore 'exit 1'.
   ## This is consistent with 'grep', which also exits non-zero if no match has been found.
   exit 1
 fi
 
 ## Use 'stecho' in case the file names itself contain unicode.
-stecho "$output_message"
+stecho "${output_message}"
 
 ## Matches found, therefore 'exit 0'.
 ## This is consistent with 'grep', which also exits 0 if matches have been found.

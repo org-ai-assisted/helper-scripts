@@ -33,9 +33,7 @@ legacy_dist_do_once_dir='/var/lib/legacy-dist/do_once'
 efi_sysfs_dir='/sys/firmware/efi'
 
 check_image_builtin_mok() {
-  ## Calamares may set up a MOK during installation. It will drop a mok-ok flag
-  ## when it does this.
-  if [ -f "${legacy_dist_do_once_dir}/mok-ok" ]; then
+  if [ -f "${legacy_dist_do_once_dir}/image_built_without_mok" ]; then
     return 0
   fi
 

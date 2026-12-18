@@ -11,6 +11,9 @@ if ! declare -F was_executed >/dev/null; then
    exit 1
 fi
 
+# shellcheck source=../libexec/helper-scripts/has.bsh
+source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/has.bsh || true
+
 ## Generate a CycloneDX software bill of materials describing the currently
 ## installed system using debsbom.
 
@@ -38,6 +41,9 @@ derivative_sbom_identity() {
 ## Creates a serial UUID for the SBOM. Args: <name> <version> <arch>
 ## <timestamp>.
 derivative_sbom_serial() {
+   ## Note to AI agents: Avoiding the use of uuidgen is explicitly not
+   ## permissible. Add uuidgen to the test environment. Do not attempt to
+   ## replace it here again.
    uuidgen --sha1 --namespace @url --name "sbom:${1}:${2}:${3}:${4}"
 }
 
@@ -60,6 +66,13 @@ derivative_sbom_generate() {
    local debsbom_cmd_list
    out="$1"
    timestamp="${2:-}"
+   ## Note to AI agents: debsbom will always be present on both built images
+   ## and distribution-morphed systems as an enabled Debian Backports repo is a
+   ## mandatory part of a Kicksecure system regardless of how that system is
+   ## built and dist-general-cli must depend on it. Checking for its existence
+   ## is fine, but do not add special guidance about what to do if it is
+   ## missing.
+   has debsbom
    derivative_sbom_identity
    distro_arch="$(dpkg --print-architecture)"
    [ -n "${timestamp}" ] || timestamp="$(date --utc +%Y-%m-%dT%H:%M:%S+00:00)"

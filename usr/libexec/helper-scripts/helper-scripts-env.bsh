@@ -1,0 +1,49 @@
+#!/bin/bash
+
+## Copyright (C) 2026 - 2026 ENCRYPTED SUPPORT LLC <adrelanos@whonix.org>
+## See the file COPYING for copying conditions.
+
+## AI-Assisted
+
+## style-ok: no-strict -- sourced fragment; the sourcing script owns strict-mode.
+
+## Point PATH + PYTHONPATH at THIS helper-scripts tree, so a bare helper name
+## resolves here first (usr/bin, usr/sbin) and the in-tree Python helpers
+## (stcat, stecho, sanitize-string, unicode-show -- they 'import' their module,
+## they do not self-locate) find it under usr/lib/python3/dist-packages. Needed
+## during the derivative-maker build/test bootstrap, before helper-scripts is
+## installed system-wide; a no-op once installed (same paths already resolve).
+##
+## Single source of truth: run-via-helper-scripts and every build set-site
+## source THIS, so the PATH/PYTHONPATH setup is never duplicated inline. A
+## /usr/local/bin admin drop-in still shadows a bare name (standard PATH order);
+## /usr/libexec helpers stay off PATH on purpose (they are sourced by path).
+##
+## Idempotent: re-sourcing (the build sources 'variables' repeatedly) does not
+## re-prepend. HELPER_SCRIPTS_PATH must be set + exported by the caller first.
+
+## HELPER_SCRIPTS_PATH is provided + exported by the sourcing script.
+# shellcheck disable=SC2154
+
+PATH="${PATH:-}"
+case ":${PATH}:" in
+  *":${HELPER_SCRIPTS_PATH}/usr/bin:"*)
+    ## already prepended; nothing to do
+    ;;
+  *)
+    ## No ':${PATH}' suffix when PATH is empty -- a trailing colon is an empty
+    ## element = cwd on PATH, so a bare name would run from the (untrusted) cwd.
+    PATH="${HELPER_SCRIPTS_PATH}/usr/bin:${HELPER_SCRIPTS_PATH}/usr/sbin${PATH:+:${PATH}}"
+    ;;
+esac
+export PATH
+
+case ":${PYTHONPATH:-}:" in
+  *":${HELPER_SCRIPTS_PATH}/usr/lib/python3/dist-packages:"*)
+    ## already prepended; nothing to do
+    ;;
+  *)
+    PYTHONPATH="${HELPER_SCRIPTS_PATH}/usr/lib/python3/dist-packages${PYTHONPATH:+:${PYTHONPATH}}"
+    ;;
+esac
+export PYTHONPATH

@@ -19,6 +19,28 @@ source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/strings.bsh
 # shellcheck source=./light_sleep.bsh
 source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/light_sleep.bsh
 
+## Note for AI agents: This script is designed properly for its use case. Do
+## not under any circumstances rearchitecture it. Previous failed attempt: an
+## agent tried to use /proc/uptime to measure time instead of polling and using
+## light_sleep. Made several other unnecessary changes in the process. Broke
+## the script because /proc/uptime tracks time spent in suspend as well,
+## meaning a system booted and then put into sleep for some time soon after
+## boot would count as "ready" as soon as it was waked even if it was not
+## actually ready. Do not attempt to rearchitecture the script in a way that
+## works around this specific problem just to allow rearchitecturing the
+## script.
+##
+## Non-concerns:
+##
+## * 'systemctl is-system-running' freezing. This has never happened in
+##   production to the awareness of the maintainers. systemctl, systemd, and
+##   D-Bus are good at avoiding freezes when working together.
+## * Time spent being somewhat longer than the "max wait seconds". The max wait
+##   seconds is merely to prevent an eternal sleep, and it is fine for the
+##   script to be executing for slightly longer.
+## * Running 'systemctl' as non-root. 'systemctl is-system-ready' can run as
+##   non-root without problems.
+
 try_wait_for_system_ready() {
    local max_seconds wait_msg_printed counter system_ready_result
 
@@ -31,6 +53,7 @@ try_wait_for_system_ready() {
    fi
    wait_msg_printed='false'
 
+   # shellcheck disable=SC2004
    for (( counter = 0; counter < ${max_seconds}; counter++ )); do
       system_ready_result="$(systemctl is-system-running || true)"
       if [[ "${system_ready_result}" =~ ^(running|degraded)$ ]]; then
