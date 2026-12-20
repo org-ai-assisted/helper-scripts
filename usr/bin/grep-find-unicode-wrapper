@@ -42,34 +42,80 @@ cleanup() {
 }
 trap cleanup EXIT
 
-## If there are no positional arguments, read stdin into a tempfile and scan
-## that. (We can't scan it directly since we have multiple greps and pipes
-## can't be rewound.)
-stdin_mode="yes"
+## stdin support: grep reads stdin when there is no file operand, AND for every
+## explicit '-' operand (even next to real paths). The four greps below cannot
+## share one pipe -- only the first drains it, so a byte class caught only by a
+## later grep (trojan codepoints, ASCII control / NUL) is a false negative on
+## stdin. Buffer stdin into a tempfile and scan that: substitute the tempfile
+## for each '-' operand, and append it when stdin is the default input. A
+## tempfile, not a variable: bash drops NUL bytes and the fourth grep scans for
+## NULs; pipes are not seekable, so we cannot rewind between greps.
+stdin_is_input="no"
+have_file_operand="no"
+dash_operand="no"
+end_of_options="no"
 for arg in "$@"; do
-  case "${arg}" in
-    -*)
-      ;;
-    *)
-      ## Positional arguments are always file paths in this context.
-      stdin_mode="no"
-      break
-      ;;
-  esac
+  if [ "${end_of_options}" = "no" ] && [ "${arg}" = "--" ]; then
+    end_of_options="yes"
+    continue
+  fi
+  if [ "${arg}" = "-" ]; then
+    ## '-' names stdin, before or after '--'.
+    dash_operand="yes"
+    continue
+  fi
+  if [ "${end_of_options}" = "no" ] && [ "${arg}" != "${arg#-}" ]; then
+    ## An option ('-...', but not '-' alone).
+    continue
+  fi
+  have_file_operand="yes"
 done
+if [ "${dash_operand}" = "yes" ] || [ "${have_file_operand}" = "no" ]; then
+  stdin_is_input="yes"
+fi
 
-if [ "${stdin_mode}" = "yes" ]; then
+if [ "${stdin_is_input}" = "yes" ]; then
   if ! stdin_tmpfile="$(mktemp)"; then
     printf '%s\n' "$0: ERROR: could not create tempfile to buffer stdin." >&2
     exit 2
   fi
+  ## Make it absolute: a '-' substituted in place (before any '--') must not be
+  ## read as an option when TMPDIR is relative / option-like.
+  case "${stdin_tmpfile}" in
+    /*)
+      ;;
+    *)
+      stdin_tmpfile="${PWD}/${stdin_tmpfile}"
+      ;;
+  esac
   cat > "${stdin_tmpfile}"
-  ## In stdin mode every original arg is a stdin spelling ('-' / '--') or a
-  ## grep-ish option, never a real path. Pass ONLY the buffered tempfile after
-  ## '--': appending it to "$@" leaves a '-' / '--' operand in place, which grep
-  ## then treats as a bogus file operand after end-of-options and errors
-  ## (exit 2) instead of scanning the buffered stream.
-  set -- -- "${stdin_tmpfile}"
+  ## Rebuild argv: swap each '-' stdin operand for the tempfile, keep real paths
+  ## and options. If stdin was the DEFAULT input (no '-' operand), append the
+  ## tempfile as a file operand (after '--' if one is already present).
+  new_args=()
+  end_of_options="no"
+  replaced="no"
+  for arg in "$@"; do
+    if [ "${end_of_options}" = "no" ] && [ "${arg}" = "--" ]; then
+      new_args+=( "--" )
+      end_of_options="yes"
+      continue
+    fi
+    if [ "${arg}" = "-" ]; then
+      new_args+=( "${stdin_tmpfile}" )
+      replaced="yes"
+      continue
+    fi
+    new_args+=( "${arg}" )
+  done
+  if [ "${replaced}" = "no" ]; then
+    if [ "${end_of_options}" = "yes" ]; then
+      new_args+=( "${stdin_tmpfile}" )
+    else
+      new_args+=( -- "${stdin_tmpfile}" )
+    fi
+  fi
+  set -- "${new_args[@]}"
 fi
 
 ## --binary-files=text - required to find backspace and null character
