@@ -49,7 +49,11 @@ dist-ai-tests:
   ## uuid-runtime (uuidgen): derivative_sbom_serial shells out to 'uuidgen --sha1'
   ## by design (a hard dependency, not optional -- see derivative-sbom's note);
   ## derivative_sbom_test.sh FATALs without it rather than skipping.
-  apt-packages: "python3 python3-pytest python3-hypothesis python3-pyqt5 python3-debian safe-rm curl ncurses-bin python3-z3 moreutils jq procps systemd bubblewrap locales-all squashfs-tools uuid-runtime"
+  ## python3-debian (deb822) + python3-packageurl (PackageURL): both are
+  ## module-load imports of sbom-build-deps-fragment, which
+  ## sbom_build_deps_fragment_test.sh probes via '--help'; absent, the subject
+  ## fails to import and the suite FATALs at load.
+  apt-packages: "python3 python3-pytest python3-hypothesis python3-pyqt5 python3-debian python3-packageurl safe-rm curl ncurses-bin python3-z3 moreutils jq procps systemd bubblewrap locales-all squashfs-tools uuid-runtime"
   ## The atheris coverage-guided variant is OPTIONAL: it exits 77 (skip) unless
   ## atheris is installed, and atheris is not an apt package (the real
   ## coverage-fuzzing runs in the dedicated ClusterFuzzLite lane). Authorize its
