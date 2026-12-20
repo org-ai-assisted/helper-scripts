@@ -102,17 +102,22 @@ LC_ALL=C grep "${grep_args[@]}" --perl-regexp --regexp='[^\x09\x0A\x20-\x7E]' "$
     sort_status="${pipe_status[1]}"
     cat_status="${pipe_status[2]}"
   }
-check_grep_status "${grep_status}"
-
 ## A 'sort' / 'stcat' failure leaves the matched-path list incomplete or corrupt:
-## fail closed with grep's own error code (2) rather than report a possibly
-## misleading match (0) / no-match (1). A missing 'sort'/'stcat' binary surfaces
-## here too (exit 127 from the pipe), replacing the old preflight guard.
+## fail closed with error code 2 rather than report a possibly misleading match
+## (0) / no-match (1). A missing 'sort' / 'stcat' binary surfaces here too (exit
+## 127 from the pipe), replacing the old preflight guard.
+##
+## This runs BEFORE 'check_grep_status' on purpose: when 'sort' is absent or dies
+## early it closes grep's stdout, so grep is killed by SIGPIPE and reports 141 --
+## a status 'check_grep_status' would 'exit 141' on, never reaching this normaliser.
+## The downstream failure is the real cause, so it wins: exit 2.
 if [ "${sort_status}" != "0" ] || [ "${cat_status}" != "0" ]; then
   printf '%s\n' \
     "$0: ERROR: output pipeline failed (sort=${sort_status} stcat=${cat_status}). Exiting 2." >&2
   exit 2
 fi
+
+check_grep_status "${grep_status}"
 
 ## Decide the exit status from grep's own status, never from whether any path was
 ## printed: '-q'/'--quiet', an empty '--label=' and a newline-only filename each
