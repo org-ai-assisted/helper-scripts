@@ -21,7 +21,8 @@ runs a single pre-configured pass against the supplied input, looking
 for suspicious bytes: any non-ASCII byte (which is what the Right-to-Left
 Override and related bidirectional control characters encode to), and
 any ASCII control character other than tab and newline. Matching paths
-(with line numbers) are printed on standard output.
+are printed on standard output (via `stcat`(1), so control or non-ASCII
+bytes in a filename are shown safely).
 
 It exists to apply a fixed, vetted byte class - covering the non-ASCII
 bytes that encode the Unicode Trojan and "Trojan Source" bidirectional

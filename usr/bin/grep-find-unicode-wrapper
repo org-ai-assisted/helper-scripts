@@ -37,7 +37,6 @@ command -v sort >/dev/null
 ## --binary-files=text - required to find backspace and null character
 grep_args=(
   --files-with-matches
-  --line-number
   --binary-files=text
 )
 
@@ -60,21 +59,43 @@ grep_args=(
 ## not read stdin) just like plain grep. With only one pass there is no stdin to
 ## keep seekable across passes, hence no tempfile, no pipe-drain mismatch, and no
 ## need to predict grep's stdin-vs-file behaviour from its options.
+## The byte class is supplied via '--regexp=' (an option), never as a positional
+## pattern operand. A positional pattern would be the first non-option argument,
+## which 'POSIXLY_CORRECT=1' treats as the end of options (every following user
+## flag and '--' then becomes a filename), and a user '-e'/'-f' before it would
+## demote it from pattern to filename. As an option it is immune to both.
 grep_status=0
-matches="$(LC_ALL=C grep "${grep_args[@]}" --perl-regexp '[^\x09\x0A\x20-\x7E]' "$@")" || grep_status="$?"
+
+## Stream grep's matched paths through 'sort --unique' (stable, deduped output)
+## and 'stcat' (the stdin counterpart of 'stecho': sanitizes control and
+## non-ASCII bytes in attacker-controlled filenames). Streaming -- rather than a
+## 'matches="$(...)"' command substitution -- avoids three traps of command
+## substitution: it strips trailing newlines (a newline-only filename would read
+## as empty), it strips NUL bytes (mangling '--null' output), and it caps the
+## result at MAX_ARG_STRLEN (a large '-r' scan would abort with E2BIG).
+##
+## The authoritative status is grep's OWN, captured via the '||'-suffixed
+## assignment (R-011): grep legitimately exits 1 on no-match, which the '||'
+## catches so 'errexit' does not abort the script. The RHS is an ASSIGNMENT, not
+## a command, so it does not reset PIPESTATUS, and its '${PIPESTATUS[0]}' is
+## expanded while PIPESTATUS still holds grep's status (index 0, the head of the
+## pipe -- sort and stcat run after grep and cannot mask it). A trailing
+## '|| true' would be wrong: 'true' is a command and resets PIPESTATUS to 0, so
+## every no-match input would read as a match.
+grep_status=0
+LC_ALL=C grep "${grep_args[@]}" --perl-regexp --regexp='[^\x09\x0A\x20-\x7E]' "$@" \
+  | sort --unique \
+  | stcat \
+  || grep_status="${PIPESTATUS[0]}"
 check_grep_status "${grep_status}"
 
-## Sort + dedupe the matched paths for stable output.
-output_message="$(printf '%s' "${matches}" | sort --unique)"
-
-if [ "${output_message}" = "" ]; then
-  ## No matches found, therefore 'exit 1'.
-  ## This is consistent with 'grep', which also exits non-zero if no match has been found.
+## Decide the exit status from grep's own status, never from whether any path was
+## printed: '-q'/'--quiet', an empty '--label=' and a newline-only filename each
+## legitimately yield a match (grep exit 0) with no printable output, so an
+## output-emptiness test would misreport them as "no match".
+if [ "${grep_status}" = "1" ]; then
+  ## No match. Mirrors 'grep', which also exits non-zero when nothing matched.
   exit 1
 fi
 
-## Use 'stecho' in case the file names itself contain unicode.
-stecho "${output_message}"
-
-## Matches found, therefore 'exit 0'.
-## This is consistent with 'grep', which also exits 0 if matches have been found.
+## grep exited 0: matches found (already printed above). Exit 0, mirroring 'grep'.
