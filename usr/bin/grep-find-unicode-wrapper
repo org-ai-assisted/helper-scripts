@@ -42,14 +42,19 @@ cleanup() {
 }
 trap cleanup EXIT
 
-## stdin support: grep reads stdin when there is no file operand, AND for every
-## explicit '-' operand (even next to real paths). The four greps below cannot
-## share one pipe -- only the first drains it, so a byte class caught only by a
-## later grep (trojan codepoints, ASCII control / NUL) is a false negative on
-## stdin. Buffer stdin into a tempfile and scan that: substitute the tempfile
-## for each '-' operand, and append it when stdin is the default input. A
-## tempfile, not a variable: bash drops NUL bytes and the fourth grep scans for
-## NULs; pipes are not seekable, so we cannot rewind between greps.
+## stdin support: grep reads stdin for a '-' operand or when no file operand is
+## given. The four greps below cannot share one pipe -- only the first drains
+## it, so a byte class caught by a LATER grep (trojan codepoints, ASCII control
+## / NUL) would be a false negative on piped stdin. So buffer stdin into a
+## seekable tempfile ONCE and feed EVERY grep from it by redirection (see scan),
+## leaving the user's argv UNTOUCHED -- grep keeps its own stdin / '-' /
+## '--include' / '-r' semantics and labels a stdin match '(standard input)'. A
+## tempfile, not a variable: NUL bytes survive, and a pipe cannot be rewound.
+##
+## The operand scan is deliberately simple (is there a '-' operand? any
+## non-option operand?), NOT a reimplementation of grep's option grammar: a
+## value-taking option whose value is misread as a path (e.g. '-m 1') is a known
+## limitation, not worth a fragile parser.
 stdin_is_input="no"
 have_file_operand="no"
 dash_operand="no"
@@ -79,44 +84,10 @@ if [ "${stdin_is_input}" = "yes" ]; then
     printf '%s\n' "$0: ERROR: could not create tempfile to buffer stdin." >&2
     exit 2
   fi
-  ## Make it absolute: a '-' substituted in place (before any '--') must not be
-  ## read as an option when TMPDIR is relative / option-like.
-  case "${stdin_tmpfile}" in
-    /*)
-      ;;
-    *)
-      stdin_tmpfile="${PWD}/${stdin_tmpfile}"
-      ;;
-  esac
   cat > "${stdin_tmpfile}"
-  ## Rebuild argv: swap each '-' stdin operand for the tempfile, keep real paths
-  ## and options. If stdin was the DEFAULT input (no '-' operand), append the
-  ## tempfile as a file operand (after '--' if one is already present).
-  new_args=()
-  end_of_options="no"
-  replaced="no"
-  for arg in "$@"; do
-    if [ "${end_of_options}" = "no" ] && [ "${arg}" = "--" ]; then
-      new_args+=( "--" )
-      end_of_options="yes"
-      continue
-    fi
-    if [ "${arg}" = "-" ]; then
-      new_args+=( "${stdin_tmpfile}" )
-      replaced="yes"
-      continue
-    fi
-    new_args+=( "${arg}" )
-  done
-  if [ "${replaced}" = "no" ]; then
-    if [ "${end_of_options}" = "yes" ]; then
-      new_args+=( "${stdin_tmpfile}" )
-    else
-      new_args+=( -- "${stdin_tmpfile}" )
-    fi
-  fi
-  set -- "${new_args[@]}"
 fi
+## Preserve the user's argv verbatim for every grep pass.
+user_args=( "$@" )
 
 ## --binary-files=text - required to find backspace and null character
 grep_args=(
@@ -125,12 +96,25 @@ grep_args=(
   --binary-files=text
 )
 
+## One grep pass over the user's targets. When stdin is an input, every pass must
+## read the SAME buffered tempfile -- a pipe feeds only the first pass. The
+## user's argv is passed through UNCHANGED, so grep keeps its own '-' /
+## '--include' / '-r' semantics and labels a stdin match '(standard input)'.
+## When stdin is not an input, grep reads its operands / stdin natively.
+scan() {
+  if [ -n "${stdin_tmpfile}" ]; then
+    LC_ALL=C grep "${grep_args[@]}" "$@" "${user_args[@]}" < "${stdin_tmpfile}"
+  else
+    LC_ALL=C grep "${grep_args[@]}" "$@" "${user_args[@]}"
+  fi
+}
+
 grep_status=0
-one="$(LC_ALL=C grep "${grep_args[@]}" --perl-regexp '[^\x00-\x7F]' "$@")" || grep_status="$?"
+one="$(scan --perl-regexp '[^\x00-\x7F]')" || grep_status="$?"
 check_grep_status "${grep_status}"
 
 grep_status=0
-two="$(LC_ALL=C grep "${grep_args[@]}" --perl-regexp "[^[:ascii:]]" "$@")" || grep_status="$?"
+two="$(scan --perl-regexp "[^[:ascii:]]")" || grep_status="$?"
 check_grep_status "${grep_status}"
 
 ## https://access.redhat.com/security/vulnerabilities/RHSB-2021-007
@@ -153,7 +137,7 @@ check_grep_status "${grep_status}"
 ## sha512sum testfile
 ## 0196f0043f8a77fb1d757acae601b460026b02857341c3ec407fbf0a88471882eae5beaa517afebabc63fabe21c84d10a2a67f9655ea2026d9b9b8f61969f585
 grep_status=0
-three="$(LC_ALL=C grep "${grep_args[@]}" --fixed-strings \
+three="$(scan --fixed-strings \
   -e $'\xD8\x9C' \
   -e $'\xE2\x80\x8E' \
   -e $'\xE2\x80\x8F' \
@@ -166,12 +150,12 @@ three="$(LC_ALL=C grep "${grep_args[@]}" --fixed-strings \
   -e $'\xE2\x81\xA7' \
   -e $'\xE2\x81\xA8' \
   -e $'\xE2\x81\xA9' \
-  "$@")" || grep_status="$?"
+  )" || grep_status="$?"
 check_grep_status "${grep_status}"
 
 ## ASCII control characters.
 grep_status=0
-four="$(LC_ALL=C grep "${grep_args[@]}" --perl-regexp '[\x00-\x08\x0B-\x1F\x7F]' "$@")" || grep_status="$?"
+four="$(scan --perl-regexp '[\x00-\x08\x0B-\x1F\x7F]')" || grep_status="$?"
 check_grep_status "${grep_status}"
 
 #result="\
@@ -190,10 +174,17 @@ output_message="$(
   done | sort --unique
 )"
 
-## grep reports an stdin match as '(standard input)' when using
-## --files-with-matches.
-if [ -n "${stdin_tmpfile}" ]; then
-  output_message="${output_message//"${stdin_tmpfile}"/(standard input)}"
+## grep labels an stdin match '(standard input)' itself. The buffered stdin file
+## is fed by redirection, never named as an operand, so it must not surface as a
+## matched file -- drop it if a recursive scan rediscovered it on disk (e.g.
+## TMPDIR inside the search tree). The mktemp basename is unique random, so this
+## cannot strip a real target.
+if [ -n "${stdin_tmpfile}" ] && [ -n "${output_message}" ]; then
+  stdin_tmpfile_base="${stdin_tmpfile##*/}"
+  output_message="$(
+    printf '%s\n' "${output_message}" \
+      | grep --fixed-strings --invert-match -- "${stdin_tmpfile_base}"
+  )" || output_message=""
 fi
 
 if [ "${output_message}" = "" ]; then
