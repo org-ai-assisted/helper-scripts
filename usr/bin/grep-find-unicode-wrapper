@@ -34,61 +34,6 @@ command -v sort >/dev/null
 ## options such as for example '--recursive'. It remains the responsibility of
 ## the user to use end-of-options.
 
-stdin_tmpfile=""
-cleanup() {
-  if [ -n "${stdin_tmpfile}" ]; then
-    safe-rm --force -- "${stdin_tmpfile}"
-  fi
-}
-trap cleanup EXIT
-
-## stdin support: grep reads stdin for a '-' operand or when no file operand is
-## given. The four greps below cannot share one pipe -- only the first drains
-## it, so a byte class caught by a LATER grep (trojan codepoints, ASCII control
-## / NUL) would be a false negative on piped stdin. So buffer stdin into a
-## seekable tempfile ONCE and feed EVERY grep from it by redirection (see scan),
-## leaving the user's argv UNTOUCHED -- grep keeps its own stdin / '-' /
-## '--include' / '-r' semantics and labels a stdin match '(standard input)'. A
-## tempfile, not a variable: NUL bytes survive, and a pipe cannot be rewound.
-##
-## The operand scan is deliberately simple (is there a '-' operand? any
-## non-option operand?), NOT a reimplementation of grep's option grammar: a
-## value-taking option whose value is misread as a path (e.g. '-m 1') is a known
-## limitation, not worth a fragile parser.
-stdin_is_input="no"
-have_file_operand="no"
-dash_operand="no"
-end_of_options="no"
-for arg in "$@"; do
-  if [ "${end_of_options}" = "no" ] && [ "${arg}" = "--" ]; then
-    end_of_options="yes"
-    continue
-  fi
-  if [ "${arg}" = "-" ]; then
-    ## '-' names stdin, before or after '--'.
-    dash_operand="yes"
-    continue
-  fi
-  if [ "${end_of_options}" = "no" ] && [ "${arg}" != "${arg#-}" ]; then
-    ## An option ('-...', but not '-' alone).
-    continue
-  fi
-  have_file_operand="yes"
-done
-if [ "${dash_operand}" = "yes" ] || [ "${have_file_operand}" = "no" ]; then
-  stdin_is_input="yes"
-fi
-
-if [ "${stdin_is_input}" = "yes" ]; then
-  if ! stdin_tmpfile="$(mktemp)"; then
-    printf '%s\n' "$0: ERROR: could not create tempfile to buffer stdin." >&2
-    exit 2
-  fi
-  cat > "${stdin_tmpfile}"
-fi
-## Preserve the user's argv verbatim for every grep pass.
-user_args=( "$@" )
-
 ## --binary-files=text - required to find backspace and null character
 grep_args=(
   --files-with-matches
@@ -96,96 +41,31 @@ grep_args=(
   --binary-files=text
 )
 
-## One grep pass over the user's targets. When stdin is an input, every pass must
-## read the SAME buffered tempfile -- a pipe feeds only the first pass. The
-## user's argv is passed through UNCHANGED, so grep keeps its own '-' /
-## '--include' / '-r' semantics and labels a stdin match '(standard input)'.
-## When stdin is not an input, grep reads its operands / stdin natively.
-scan() {
-  if [ -n "${stdin_tmpfile}" ]; then
-    LC_ALL=C grep "${grep_args[@]}" "$@" "${user_args[@]}" < "${stdin_tmpfile}"
-  else
-    LC_ALL=C grep "${grep_args[@]}" "$@" "${user_args[@]}"
-  fi
-}
-
+## Flag every byte that is NOT clean. Clean == printable ASCII (0x20-0x7E) plus
+## tab (0x09) and newline (0x0A); the negated class '[^\x09\x0A\x20-\x7E]' thus
+## matches both suspicious groups this tool exists to catch:
+##   - Every non-ASCII byte (0x80-0xFF). This flags the Unicode Trojan-Source
+##     bidi codepoints (U+061C, U+200E, U+200F, U+202A-U+202E, U+2066-U+2069),
+##     whose UTF-8 encodings are all >= 0x80:
+##       https://access.redhat.com/security/vulnerabilities/RHSB-2021-007
+##       https://lintian.debian.org/tags/unicode-trojan
+##   - The ASCII control bytes 0x00-0x08, 0x0B-0x1F and 0x7F (NUL, backspace,
+##     ESC, DEL, ...); tab and newline are the only control bytes treated as
+##     clean.
+##
+## A SINGLE grep pass is deliberate. The byte class is self-contained, so grep
+## reads stdin, a '-' operand, '--include' and '-r' exactly as it always does:
+## argv is passed through UNTOUCHED, a stdin match is labelled '(standard input)'
+## by grep itself, and '-r' with no path recurses the working directory (and does
+## not read stdin) just like plain grep. With only one pass there is no stdin to
+## keep seekable across passes, hence no tempfile, no pipe-drain mismatch, and no
+## need to predict grep's stdin-vs-file behaviour from its options.
 grep_status=0
-one="$(scan --perl-regexp '[^\x00-\x7F]')" || grep_status="$?"
+matches="$(LC_ALL=C grep "${grep_args[@]}" --perl-regexp '[^\x09\x0A\x20-\x7E]' "$@")" || grep_status="$?"
 check_grep_status "${grep_status}"
 
-grep_status=0
-two="$(scan --perl-regexp "[^[:ascii:]]")" || grep_status="$?"
-check_grep_status "${grep_status}"
-
-## https://access.redhat.com/security/vulnerabilities/RHSB-2021-007
-## https://lintian.debian.org/tags/unicode-trojan
-##
-## '--perl-regexp':
-## Not using 'grep's '--perl-regexp' option for three.
-## Because not mentioned in above links and can lead to the following error message:
-# grep: PCRE2 does not support \F, \L, \l, \N{name}, \U, or \u
-#three="$(LC_ALL=C grep "${grep_args[@]}" $'[\u061C\u200E\u200F\u202A\u202B\u202C\u202D\u202E\u2066\u2067\u2068\u2069]' "$@")"
-## Using different syntax to avoid encoding issue.
-##
-## testfile content:
-## 15.0.4
-##
-## hexdump:
-## 0000000 3531 302e 342e 000a
-## 0000007
-##
-## sha512sum testfile
-## 0196f0043f8a77fb1d757acae601b460026b02857341c3ec407fbf0a88471882eae5beaa517afebabc63fabe21c84d10a2a67f9655ea2026d9b9b8f61969f585
-grep_status=0
-three="$(scan --fixed-strings \
-  -e $'\xD8\x9C' \
-  -e $'\xE2\x80\x8E' \
-  -e $'\xE2\x80\x8F' \
-  -e $'\xE2\x80\xAA' \
-  -e $'\xE2\x80\xAB' \
-  -e $'\xE2\x80\xAC' \
-  -e $'\xE2\x80\xAD' \
-  -e $'\xE2\x80\xAE' \
-  -e $'\xE2\x81\xA6' \
-  -e $'\xE2\x81\xA7' \
-  -e $'\xE2\x81\xA8' \
-  -e $'\xE2\x81\xA9' \
-  )" || grep_status="$?"
-check_grep_status "${grep_status}"
-
-## ASCII control characters.
-grep_status=0
-four="$(scan --perl-regexp '[\x00-\x08\x0B-\x1F\x7F]')" || grep_status="$?"
-check_grep_status "${grep_status}"
-
-#result="\
-#$one
-#$two
-#$three
-#$four"
-## Problem: Extraneous newline at the end.
-#output_message="$(printf '%s' "$result" | sort --unique)"
-
-output_message="$(
-  for match in "${one:-}" "${two:-}" "${three:-}" "${four:-}"; do
-    if [ -n "${match}" ]; then
-      printf '%s\n' "${match}"
-    fi
-  done | sort --unique
-)"
-
-## grep labels an stdin match '(standard input)' itself. The buffered stdin file
-## is fed by redirection, never named as an operand, so it must not surface as a
-## matched file -- drop it if a recursive scan rediscovered it on disk (e.g.
-## TMPDIR inside the search tree). The mktemp basename is unique random, so this
-## cannot strip a real target.
-if [ -n "${stdin_tmpfile}" ] && [ -n "${output_message}" ]; then
-  stdin_tmpfile_base="${stdin_tmpfile##*/}"
-  output_message="$(
-    printf '%s\n' "${output_message}" \
-      | grep --fixed-strings --invert-match -- "${stdin_tmpfile_base}"
-  )" || output_message=""
-fi
+## Sort + dedupe the matched paths for stable output.
+output_message="$(printf '%s' "${matches}" | sort --unique)"
 
 if [ "${output_message}" = "" ]; then
   ## No matches found, therefore 'exit 1'.

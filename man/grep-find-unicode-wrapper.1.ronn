@@ -17,16 +17,17 @@ grep-find-unicode-wrapper(1) -- Find suspicious Unicode characters using grep se
 ## DESCRIPTION
 
 `grep-find-unicode-wrapper` is a thin wrapper around `grep`(1) that
-runs four pre-configured passes against the supplied input, looking
-for suspicious Unicode characters: non-ASCII bytes, Right-to-Left
-Override and related bidirectional control characters, and ASCII
-control characters. Matching paths (with line numbers) are printed
-on standard output.
+runs a single pre-configured pass against the supplied input, looking
+for suspicious bytes: any non-ASCII byte (which is what the Right-to-Left
+Override and related bidirectional control characters encode to), and
+any ASCII control character other than tab and newline. Matching paths
+(with line numbers) are printed on standard output.
 
-It exists to apply a fixed set of vetted regex patterns - the same
-set referenced by the Unicode Trojan and "Trojan Source" advisories -
-across whatever files the user names, while still letting the user
-inject their own `grep` flags such as `--recursive`.
+It exists to apply a fixed, vetted byte class - covering the non-ASCII
+bytes that encode the Unicode Trojan and "Trojan Source" bidirectional
+control characters, plus the ASCII control bytes - across whatever
+files the user names, while still letting the user inject their own
+`grep` flags such as `--recursive`.
 
 This tool is **pipeline-friendly**, not user-friendly. End users who
 just want to know whether a file or directory contains anything
@@ -34,16 +35,22 @@ unsafe should use `text-safety-scan`(1) instead.
 
 ### Detection set
 
-Each invocation runs four `grep` passes (results are merged and
-de-duplicated):
+A single `grep` pass flags every byte that is not "clean", where clean
+means printable ASCII (`0x20`-`0x7E`) plus tab (`0x09`) and newline
+(`0x0A`). Via the Perl regex `[^\x09\x0A\x20-\x7E]` this matches:
 
-1. Non-ASCII bytes via `[^\x00-\x7F]` (Perl regex).
-2. Non-ASCII characters via `[^[:ascii:]]` (Perl regex).
-3. The bidirectional / formatting control characters listed in
-   the Trojan Source advisory:
-   `U+061C`, `U+200E`, `U+200F`, `U+202A`-`U+202E`, `U+2066`-`U+2069`.
-4. ASCII control characters
-   (`U+0000`-`U+0008`, `U+000B`-`U+001F`, `U+007F`).
+1. Every non-ASCII byte (`0x80`-`0xFF`). Because the Unicode Trojan /
+   "Trojan Source" bidirectional and formatting control characters
+   (`U+061C`, `U+200E`, `U+200F`, `U+202A`-`U+202E`, `U+2066`-`U+2069`)
+   all encode to UTF-8 bytes `>= 0x80`, this flags any file containing
+   one.
+2. The ASCII control bytes `0x00`-`0x08`, `0x0B`-`0x1F` and `0x7F`
+   (NUL, backspace, ESC, DEL, ...); tab and newline are the only
+   control bytes treated as clean.
+
+A single pass is used on purpose: `grep` then reads stdin, a `-`
+operand and `--recursive` exactly as it normally does, with no
+intermediate buffering of the input.
 
 `--binary-files=text` is set so that NUL and backspace bytes are
 matched even in files `grep` would otherwise classify as binary.
