@@ -24,10 +24,6 @@ check_grep_status() {
   fi
 }
 
-## style-ok: no-has -- self-contained wrapper, sources no helper-scripts.
-command -v stecho >/dev/null
-command -v sort >/dev/null
-
 ## end-of-options ("--"):
 ## There is intentionally not use of end-of-options, because this a wrapper
 ## around 'grep' and the user is supposed to inject their own command line
@@ -64,30 +60,59 @@ grep_args=(
 ## which 'POSIXLY_CORRECT=1' treats as the end of options (every following user
 ## flag and '--' then becomes a filename), and a user '-e'/'-f' before it would
 ## demote it from pattern to filename. As an option it is immune to both.
-grep_status=0
-
 ## Stream grep's matched paths through 'sort --unique' (stable, deduped output)
 ## and 'stcat' (the stdin counterpart of 'stecho': sanitizes control and
 ## non-ASCII bytes in attacker-controlled filenames). Streaming -- rather than a
-## 'matches="$(...)"' command substitution -- avoids three traps of command
-## substitution: it strips trailing newlines (a newline-only filename would read
-## as empty), it strips NUL bytes (mangling '--null' output), and it caps the
-## result at MAX_ARG_STRLEN (a large '-r' scan would abort with E2BIG).
+## 'matches="$(...)"' command substitution -- avoids two command-substitution
+## traps: it strips a trailing newline (a newline-only filename would read as
+## empty) and it caps the result at MAX_ARG_STRLEN (a large '-r' scan would abort
+## with E2BIG). ('-Z'/'--null' output is NOT supported: 'sort'/'stcat' are
+## line-oriented and this tool's output is sanitized human-readable paths, not a
+## NUL-delimited stream.)
 ##
-## The authoritative status is grep's OWN, captured via the '||'-suffixed
-## assignment (R-011): grep legitimately exits 1 on no-match, which the '||'
-## catches so 'errexit' does not abort the script. The RHS is an ASSIGNMENT, not
-## a command, so it does not reset PIPESTATUS, and its '${PIPESTATUS[0]}' is
-## expanded while PIPESTATUS still holds grep's status (index 0, the head of the
-## pipe -- sort and stcat run after grep and cannot mask it). A trailing
-## '|| true' would be wrong: 'true' is a command and resets PIPESTATUS to 0, so
-## every no-match input would read as a match.
+## 'NO_COLOR=1' forces 'stcat' to strip EVERY SGR escape. Without it, stdisplay
+## preserves SGR sequences on a color terminal, so a filename like
+## 'x\x1b[8mhidden' (SGR conceal) would print its raw ESC and hide itself and the
+## following paths. These are FILENAMES, never colourised content, so all ESCs
+## are hostile. grep's OWN stderr is sanitized the same way (a diagnostic such as
+## 'grep: <name>: Permission denied' otherwise leaks the raw operand name to the
+## terminal); the stderr sanitizer is a process substitution, so it does not add
+## a PIPESTATUS element.
+##
+## Capture the WHOLE pipe status, not grep's alone. The exit comes from grep's
+## own status (index 0: 0 match / 1 no-match / 2 error), but a FAILURE of 'sort'
+## or 'stcat' (OOM, disk-full, a missing binary, a crash on a crafted filename)
+## means the emitted path list is incomplete or corrupt, so it FAILS CLOSED with
+## an error rather than report a possibly-misleading match / no-match. The
+## pipeline runs on the LHS of '||' (where 'errexit' is disabled, so grep's
+## legitimate no-match exit 1 does not abort the script); the RHS group runs
+## ONLY on failure and its FIRST statement reads PIPESTATUS, before any command
+## has reset it. No 'set +o errexit' toggle (R-011) and no '|| true' ('true' is
+## a command and would reset PIPESTATUS to 0, reading every no-match as a match).
 grep_status=0
+sort_status=0
+cat_status=0
 LC_ALL=C grep "${grep_args[@]}" --perl-regexp --regexp='[^\x09\x0A\x20-\x7E]' "$@" \
+     2> >(NO_COLOR=1 stcat >&2) \
   | sort --unique \
-  | stcat \
-  || grep_status="${PIPESTATUS[0]}"
+  | NO_COLOR=1 stcat \
+  || {
+    pipe_status=("${PIPESTATUS[@]}")
+    grep_status="${pipe_status[0]}"
+    sort_status="${pipe_status[1]}"
+    cat_status="${pipe_status[2]}"
+  }
 check_grep_status "${grep_status}"
+
+## A 'sort' / 'stcat' failure leaves the matched-path list incomplete or corrupt:
+## fail closed with grep's own error code (2) rather than report a possibly
+## misleading match (0) / no-match (1). A missing 'sort'/'stcat' binary surfaces
+## here too (exit 127 from the pipe), replacing the old preflight guard.
+if [ "${sort_status}" != "0" ] || [ "${cat_status}" != "0" ]; then
+  printf '%s\n' \
+    "$0: ERROR: output pipeline failed (sort=${sort_status} stcat=${cat_status}). Exiting 2." >&2
+  exit 2
+fi
 
 ## Decide the exit status from grep's own status, never from whether any path was
 ## printed: '-q'/'--quiet', an empty '--label=' and a newline-only filename each

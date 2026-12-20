@@ -22,7 +22,11 @@ for suspicious bytes: any non-ASCII byte (which is what the Right-to-Left
 Override and related bidirectional control characters encode to), and
 any ASCII control character other than tab and newline. Matching paths
 are printed on standard output (via `stcat`(1), so control or non-ASCII
-bytes in a filename are shown safely).
+bytes in a filename are shown safely); `grep`'s own diagnostics on
+standard error are sanitized the same way. A filename that itself
+contains a newline is split across output lines (an inherent
+`grep -l` line-oriented limitation); the exit status still reports it
+correctly as found.
 
 It exists to apply a fixed, vetted byte class - covering the non-ASCII
 bytes that encode the Unicode Trojan and "Trojan Source" bidirectional
@@ -65,6 +69,20 @@ internal options are applied. Common additions:
 * `-l` / `-L` selectors are not useful here; the wrapper already
   uses `--files-with-matches`.
 
+The wrapper supplies BOTH the search pattern and the output format, so
+some `grep` flags must not be passed:
+
+* A PATTERN flag (`-e`, `-f`, `--regexp=`, `--file=`) adds a second
+  pattern. `grep -P` accepts only one, so the scan aborts with
+  `grep: the -P option only supports a single pattern` and exit `2` -
+  an error, NOT a false "clean" (see RETURN VALUES). The byte class is
+  fixed and vetted; there is nothing to add.
+* An OUTPUT-FORMAT flag (`-Z` / `--null`, `-o`, `-c`, `-n`, ...) is not
+  supported. Output is a sanitized, one-path-per-line human-readable
+  list; `-Z` / `--null` in particular is silently mangled - the paths
+  pass through `sort` / `stcat`, which are line-oriented, not
+  NUL-delimited - so a NUL-consuming caller must not rely on it.
+
 ### End-of-options ('--')
 
 This wrapper does **not** insert `--` between its own arguments and
@@ -85,6 +103,13 @@ This is the right contract for use in pipelines and shell scripts
 (`if grep-find-unicode-wrapper -r -- src/; then ...`), but it is the
 opposite of what most other safety tools return (clean = 0). If you
 want "non-zero means unsafe was found", use `text-safety-scan`(1).
+
+Exit `2` is an ERROR, distinct from `1` (no match). A bare
+`if grep-find-unicode-wrapper ...; then suspicious; fi` lumps BOTH `1`
+and `2` into the `else` branch, so a scan error (an unreadable path, or
+a stray pattern flag as above) would be read as "nothing suspicious" -
+a false clean. When that distinction matters, branch on the three codes
+explicitly (see the last example).
 
 ## EXAMPLES
 
@@ -107,6 +132,18 @@ if grep-find-unicode-wrapper --recursive -- src/; then
     printf '%s\n' 'Suspicious characters found.' >&2
     exit 1
 fi
+</code>
+
+Distinguish a scan error from a clean result (do not treat exit `2` as
+clean):
+
+<code>
+grep-find-unicode-wrapper --recursive -- src/
+case $? in
+    0) printf '%s\n' 'Suspicious characters found.' >&2 ;;
+    1) : ;;  # clean, no match
+    *) printf '%s\n' 'Scan error - treat as UNKNOWN, not clean.' >&2 ;;
+esac
 </code>
 
 ## SEE ALSO
