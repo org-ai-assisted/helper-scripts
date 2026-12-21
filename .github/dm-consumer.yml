@@ -25,9 +25,10 @@ dist-ai-tests:
   ## adversarial case as a hidden change.
   ## curl + ncurses-bin (tput): curl-prgrs probes both with 'has' at startup, so
   ## curl_prgrs_test.sh (which drives the real curl-prgrs) FATALs without them.
-  ## python3-z3: the curl-prgrs formal-verification core suite
-  ## (helper-scripts-lib-tests-verify) hard-FAILs without Z3 (it must not
-  ## silently disable itself).
+  ## python3-z3: the helper-scripts formal-verification core suites
+  ## (helper-scripts-lib-tests-verify [curl-prgrs], unicode-show-tests-verify,
+  ## stdisplay-tests-verify, grep-find-unicode-wrapper-tests-verify) hard-FAIL
+  ## without Z3 (they must not silently disable themselves).
   ## moreutils (sponge), jq, procps (pgrep), systemd (loginctl): unconditional
   ## load-time 'has' preconditions of set-keyboard-layout.sh, which set-grub-keymap
   ## sources whole. Absent, 'has sponge' aborts via error_handler before any test
