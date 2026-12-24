@@ -47,8 +47,10 @@ You might be able to create a privleap socket by executing: sudo leapctl --creat
    local leaprun_output leaprun_exit_code
    leaprun_exit_code=0
    leaprun_output="$(timeout --kill-after=10 10 leaprun --check -- leaprun-useable-test 2>&1 </dev/null)" || leaprun_exit_code="$?"
-   if [ "${leaprun_exit_code}" != '0' ]; then
-      leaprun_useable_result="${0}: WARNING: privleapd did not confirm access on socket '${comm_socket}'. Cannot use privleap.
+   ## 1: privleapd answered, but this account may not run the test action. It may
+   ## still be authorized for others, so privleap is usable.
+   if [ "${leaprun_exit_code}" != '0' ] && [ "${leaprun_exit_code}" != '1' ]; then
+      leaprun_useable_result="${0}: WARNING: privleapd did not answer on socket '${comm_socket}'. Cannot use privleap.
 
 leaprun exit code: '${leaprun_exit_code}'
 leaprun output: '${leaprun_output}'"
