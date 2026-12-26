@@ -72,7 +72,7 @@ class ArchiveSubmitIdExtractor(HTMLParser):
 def print_noisy(msg):
     if args.quiet:
         return
-    print(stdisplay(msg), file=sys.stderr)
+    print(stdisplay(msg, sgr=-1), file=sys.stderr)
 
 # Finds the specified page from the specified archive.today mirror and CAPTCHA
 # cookie. Can use Tor if requested. Returns 0 on success, 1 on transient
@@ -104,7 +104,7 @@ def find_archive(hostname, page_url, captcha_cookie, use_tor):
     if req.status_code == 200:
         parser.feed(req.content.decode())
         if parser.latest_archive_url is not None:
-            print(stdisplay(parser.latest_archive_url, sgr=-1))
+            print(requests.utils.requote_uri(parser.latest_archive_url))
             return 0
         else:
             print_noisy("No archive found.")
@@ -248,7 +248,7 @@ def archive_page(archive_hostname, page_url, captcha_cookie, force, use_tor):
         if len(result_url_parts) >= 3:
             location_hostname = result_url_parts[2]
             if location_hostname.startswith("archive"):
-                print(stdisplay(location_header, sgr=-1))
+                print(requests.utils.requote_uri(location_header))
                 return 0
             else:
                 print_noisy("ERROR: Location header appears invalid.")

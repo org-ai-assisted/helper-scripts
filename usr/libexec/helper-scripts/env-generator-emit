@@ -21,9 +21,10 @@ script="/etc/profile.d/${name}.sh"
 
 if [ -r "${script}" ]; then
   declare -A env_before=()
+  ## Same pipeline as below: bash passes a different SHLVL to a single command.
   while IFS= read -r -d '' env_item; do
     env_before["${env_item}"]=1
-  done < <(env --null)
+  done < <(env --null | sort --zero-terminated)
 
   # shellcheck disable=SC1090
   . "${script}" >/dev/null 2>&1 || true

@@ -172,8 +172,10 @@ case "${XDG_SESSION_TYPE}" in
          swaylock_args=( --color 000000 --image /usr/share/desktop-config-dist/lock-screen-background.png )
       fi
       swaylock_output="$(swaylock "${swaylock_args[@]}" --scaling fit 2>&1)" || swaylock_exit_code="$?"
-      ## swaylock exits with 2 if the screen is already locked.
-      if [ "${swaylock_exit_code}" = '2' ]; then
+      ## swaylock exits with 2 if the screen is already locked, but also if the
+      ## compositor refused to lock.
+      if [ "${swaylock_exit_code}" = '2' ] \
+         && pgrep --exact --uid "$(id --user)" swaylock >/dev/null; then
          exit 0
       fi
       if [ "${swaylock_exit_code}" != '0' ]; then

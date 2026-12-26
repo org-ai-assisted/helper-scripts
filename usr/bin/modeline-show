@@ -63,7 +63,7 @@ modeline_show() {
       error_hit='true'
     elif [ -n "${grep_output}" ]; then
       log warn 'Vim or Emacs modeline found in stdin! Details:'
-      printf '%s\n' "${grep_output}" | stcat
+      printf '%s\n' "${grep_output}" | NO_COLOR=1 stcat
       modeline_found='true'
     fi
   else
@@ -75,7 +75,7 @@ modeline_show() {
         error_hit='true'
       elif [ -n "${grep_output}" ]; then
         log warn "Vim or Emacs modeline found in file '${file}'! Details:"
-        printf '%s\n' "${grep_output}" | stcat
+        printf '%s\n' "${grep_output}" | NO_COLOR=1 stcat
         modeline_found='true'
       fi
     done

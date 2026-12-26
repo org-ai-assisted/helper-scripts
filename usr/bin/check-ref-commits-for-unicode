@@ -110,7 +110,10 @@ check_ref_commits_for_unicode() {
 
     ## Git omits the content of files it considers binary. A single null byte or
     ## a '.gitattributes' entry is enough for that.
-    if grep '^Binary files .*differ$' <<< "${commit_diff}" >/dev/null; then
+    ## Without the commit message, which may contain the same words.
+    binary_changes="$(git show --no-ext-diff --unified=0 --no-textconv \
+      --format= "${commit}" | sed --quiet '/^Binary files .*differ$/p')"
+    if [ -n "${binary_changes}" ]; then
       log warn "Commit '${commit}' changes binary files, which cannot be checked for unicode."
       found_binary='true'
     fi

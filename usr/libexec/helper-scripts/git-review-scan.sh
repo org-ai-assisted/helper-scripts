@@ -232,7 +232,8 @@ git_review_scan_content() {
 
   ## Over-long lines can truncate/hang a viewer (a place to bury a change).
   ## Do not silence errors from wc, if it fails something is very wrong.
-  longest="$(wc --max-line-length < "${target}")"
+  ## With LC_ALL=C, wc does not count non-ASCII characters.
+  longest="$(LC_ALL=C.UTF-8 wc --max-line-length < "${target}")"
   if [ "${longest}" -gt 5000 ]; then
     log warn "'${label}' has a '${longest}'-char line; a viewer may truncate/hang."
   fi

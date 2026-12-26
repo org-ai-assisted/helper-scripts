@@ -42,7 +42,7 @@ git_review_outputs_to_terminal='true'
 display_regular_file() {
   local diff_rc diff_out stcat_rc prompt_rc
 
-  printf '%s\n' "--- diff (stcat-neutralized) for ${3} ---" | stcat
+  printf '%s\n' "--- diff (stcat-neutralized) for ${3} ---" | NO_COLOR=1 stcat
   diff_rc=0
   diff_out="$(diff --unified --color=always -- "${1}" "${2}")" || diff_rc=$?
   if [ "${diff_rc}" -gt 1 ]; then

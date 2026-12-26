@@ -46,7 +46,7 @@ if test -f /usr/local/etc/minimum-unixtime.override ; then
       exit 0
    else
       printf '%s\n' "$0: ERROR: File contents of file '/usr/local/etc/minimum-unixtime.override' invalid! file_contents:" >&2
-      printf '%s\n' "${file_contents}" | stcat >&2
+      printf '%s\n' "${file_contents}" | NO_COLOR=1 stcat >&2
       exit 1
    fi
 fi
@@ -59,7 +59,7 @@ if test -f /etc/minimum-unixtime.override ; then
       exit 0
    else
       printf '%s\n' "$0: ERROR: File contents of file '/etc/minimum-unixtime.override' invalid! file_contents:" >&2
-      printf '%s\n' "${file_contents}" | stcat >&2
+      printf '%s\n' "${file_contents}" | NO_COLOR=1 stcat >&2
       exit 1
    fi
 fi
