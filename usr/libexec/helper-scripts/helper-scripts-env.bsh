@@ -59,18 +59,17 @@ else
 fi
 export PATH
 
-PYTHONPATH="${PYTHONPATH:-}"
-case "${helper_scripts_env_root:+in-tree}:${PYTHONPATH}:" in
-  "in-tree:${helper_scripts_env_pythonpath}:"* | ":${helper_scripts_env_pythonpath}:"* | ":"*":${helper_scripts_env_pythonpath}:"*)
-    true
-    ;;
-  "in-tree:"*)
-    PYTHONPATH="${helper_scripts_env_pythonpath}${PYTHONPATH:+:${PYTHONPATH}}"
-    ;;
-  *)
-    PYTHONPATH="${PYTHONPATH:+${PYTHONPATH}:}${helper_scripts_env_pythonpath}"
-    ;;
-esac
-export PYTHONPATH
+## Python finds installed modules by itself, behind any override.
+if [ -n "${helper_scripts_env_root}" ]; then
+  case "${PYTHONPATH:-}:" in
+    "${helper_scripts_env_pythonpath}:"*)
+      true
+      ;;
+    *)
+      PYTHONPATH="${helper_scripts_env_pythonpath}${PYTHONPATH:+:${PYTHONPATH}}"
+      ;;
+  esac
+  export PYTHONPATH
+fi
 
 unset helper_scripts_env_root helper_scripts_env_path helper_scripts_env_pythonpath
