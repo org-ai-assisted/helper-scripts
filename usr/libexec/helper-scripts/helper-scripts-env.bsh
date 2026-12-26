@@ -15,8 +15,8 @@
 ## installed system-wide; a no-op once installed (same paths already resolve).
 ##
 ## Single source of truth: run-via-helper-scripts and every build set-site
-## source THIS, so the PATH/PYTHONPATH setup is never duplicated inline. A
-## /usr/local/bin admin drop-in still shadows a bare name (standard PATH order);
+## source THIS, so the PATH/PYTHONPATH setup is never duplicated inline. Once
+## installed, a /usr/local/bin admin drop-in still shadows a bare name;
 ## /usr/libexec helpers stay off PATH on purpose (they are sourced by path).
 ##
 ## Idempotent: re-sourcing (the build sources 'variables' repeatedly) does not
@@ -30,27 +30,45 @@ helper_scripts_env_root="${HELPER_SCRIPTS_PATH%/}"
 helper_scripts_env_path="${helper_scripts_env_root}/usr/bin:${helper_scripts_env_root}/usr/sbin"
 helper_scripts_env_pythonpath="${helper_scripts_env_root}/usr/lib/python3/dist-packages"
 
-## An in-tree root must come first, or an installed helper wins. The installed
-## directories stay where they are, so /usr/local/bin still comes before them.
 PATH="${PATH:-}"
-case "${helper_scripts_env_root:+in-tree}:${PATH}:" in
-  "in-tree:${helper_scripts_env_path}:"* | ":/usr/bin:"* | ":"*":/usr/bin:"*)
-    true
-    ;;
-  *)
-    ## No ':${PATH}' suffix when PATH is empty -- a trailing colon is an empty
-    ## element = cwd on PATH, so a bare name would run from the (untrusted) cwd.
-    PATH="${helper_scripts_env_path}${PATH:+:${PATH}}"
-    ;;
-esac
+if [ -n "${helper_scripts_env_root}" ]; then
+  ## The requested tree must come first, or an installed helper wins.
+  case "${PATH}:" in
+    "${helper_scripts_env_path}:"*)
+      true
+      ;;
+    *)
+      ## No ':${PATH}' suffix when PATH is empty -- a trailing colon is an empty
+      ## element = cwd on PATH, so a bare name would run from the (untrusted) cwd.
+      PATH="${helper_scripts_env_path}${PATH:+:${PATH}}"
+      ;;
+  esac
+else
+  ## Only add what is missing, at the end, so /usr/local/bin still comes first.
+  for helper_scripts_env_dir in /usr/bin /usr/sbin; do
+    case ":${PATH}:" in
+      *":${helper_scripts_env_dir}:"*)
+        true
+        ;;
+      *)
+        PATH="${PATH:+${PATH}:}${helper_scripts_env_dir}"
+        ;;
+    esac
+  done
+  unset helper_scripts_env_dir
+fi
 export PATH
 
-case ":${PYTHONPATH:-}:" in
-  ":${helper_scripts_env_pythonpath}:"*)
+PYTHONPATH="${PYTHONPATH:-}"
+case "${helper_scripts_env_root:+in-tree}:${PYTHONPATH}:" in
+  "in-tree:${helper_scripts_env_pythonpath}:"* | ":${helper_scripts_env_pythonpath}:"* | ":"*":${helper_scripts_env_pythonpath}:"*)
     true
     ;;
-  *)
+  "in-tree:"*)
     PYTHONPATH="${helper_scripts_env_pythonpath}${PYTHONPATH:+:${PYTHONPATH}}"
+    ;;
+  *)
+    PYTHONPATH="${PYTHONPATH:+${PYTHONPATH}:}${helper_scripts_env_pythonpath}"
     ;;
 esac
 export PYTHONPATH
