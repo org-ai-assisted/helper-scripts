@@ -171,6 +171,8 @@ class TestKernelCmdline(unittest.TestCase):
         Tests that a caller can edit and reuse its list of files.
         """
 
+        assert self.tmpdir is not None
+
         self._reset_kernel_param_state()
         path_list: list[tuple[Path, bool]] = []
         for value in ("a", "b"):
