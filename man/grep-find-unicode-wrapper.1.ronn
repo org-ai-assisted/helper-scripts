@@ -127,24 +127,20 @@ grep-find-unicode-wrapper --recursive -- src/
 
 Use in a shell condition (note the inverted sense):
 
-<code>
-if grep-find-unicode-wrapper --recursive -- src/; then
-    printf '%s\n' 'Suspicious characters found.' >&2
-    exit 1
-fi
-</code>
+    if grep-find-unicode-wrapper --recursive -- src/; then
+        printf '%s\n' 'Suspicious characters found.' >&2
+        exit 1
+    fi
 
 Distinguish a scan error from a clean result (do not treat exit `2` as
 clean):
 
-<code>
-grep-find-unicode-wrapper --recursive -- src/
-case $? in
-    0) printf '%s\n' 'Suspicious characters found.' >&2 ;;
-    1) : ;;  # clean, no match
-    *) printf '%s\n' 'Scan error - treat as UNKNOWN, not clean.' >&2 ;;
-esac
-</code>
+    grep-find-unicode-wrapper --recursive -- src/
+    case $? in
+        0) printf '%s\n' 'Suspicious characters found.' >&2 ;;
+        1) : ;;  # clean, no match
+        *) printf '%s\n' 'Scan error - treat as UNKNOWN, not clean.' >&2 ;;
+    esac
 
 ## SEE ALSO
 

@@ -62,12 +62,26 @@ Scan a directory recursively:
 \fBgrep\-find\-unicode\-wrapper \-\-recursive \-\- src/\fR
 .P
 Use in a shell condition (note the inverted sense):
-.P
-\fBif grep\-find\-unicode\-wrapper \-\-recursive \-\- src/; then printf '%s\en' 'Suspicious characters found\.' >&2 exit 1 fi\fR
+.IP "" 4
+.nf
+if grep\-find\-unicode\-wrapper \-\-recursive \-\- src/; then
+    printf '%s\en' 'Suspicious characters found\.' >&2
+    exit 1
+fi
+.fi
+.IP "" 0
 .P
 Distinguish a scan error from a clean result (do not treat exit \fB2\fR as clean):
-.P
-\fBgrep\-find\-unicode\-wrapper \-\-recursive \-\- src/ case $? in 0) printf '%s\en' 'Suspicious characters found\.' >&2 ;; 1) : ;; # clean, no match *) printf '%s\en' 'Scan error \- treat as UNKNOWN, not clean\.' >&2 ;; esac\fR
+.IP "" 4
+.nf
+grep\-find\-unicode\-wrapper \-\-recursive \-\- src/
+case $? in
+    0) printf '%s\en' 'Suspicious characters found\.' >&2 ;;
+    1) : ;;  # clean, no match
+    *) printf '%s\en' 'Scan error \- treat as UNKNOWN, not clean\.' >&2 ;;
+esac
+.fi
+.IP "" 0
 .SH "SEE ALSO"
 text\-safety\-scan(1), unicode\-show(1), grep(1)
 .P
