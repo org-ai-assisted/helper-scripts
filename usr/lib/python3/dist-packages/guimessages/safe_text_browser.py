@@ -25,19 +25,15 @@ class SafeTextBrowser(QtWidgets.QTextBrowser):
     # pylint: disable=invalid-name,unused-argument
     def loadResource(
         self, resource_type: int, url: QtCore.QUrl
-    ) -> QtCore.QByteArray | QtGui.QImage:
+    ) -> QtGui.QImage:
         """
-        Refuse every resource. An image request needs a valid image as answer:
-        on None or empty data Qt opens the named file itself.
+        Refuse every resource. The answer must be a valid image, also for a
+        stylesheet: on None or empty data Qt opens an image file itself, and
+        it caches the answer by URL without regard to the type.
         """
-        if (
-            resource_type
-            == QtGui.QTextDocument.ResourceType.ImageResource.value
-        ):
-            blank = QtGui.QImage(1, 1, QtGui.QImage.Format.Format_ARGB32)
-            blank.fill(QtCore.Qt.GlobalColor.transparent)
-            return blank
-        return QtCore.QByteArray()
+        blank = QtGui.QImage(1, 1, QtGui.QImage.Format.Format_ARGB32)
+        blank.fill(QtCore.Qt.GlobalColor.transparent)
+        return blank
 
 
 def available_geometry() -> QtCore.QRect:
