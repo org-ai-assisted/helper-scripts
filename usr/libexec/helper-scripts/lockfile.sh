@@ -87,18 +87,11 @@ if [ "${FLOCKER-}" != "${0}" ]; then
   fi
 
   if test -o xtrace; then
-    ## Code duplication. Also in xtrace.bsh function shellopts_with_xtrace.
-    ## This helper intentionally avoids sourcing dependencies.
-    ## TODO: Do we need to avoid sourcing dependencies?
-    case ":${SHELLOPTS-}:" in
-      *:xtrace:*)
-        flocker_shellopts="${SHELLOPTS-}"
-        ;;
-      *)
-        flocker_shellopts="${SHELLOPTS-}:xtrace"
-        ;;
-    esac
-    exec env SHELLOPTS="${flocker_shellopts}" FLOCKER="${0}" flock --conflict-exit-code 75 --close --exclusive --nonblock "${flocker_lockfile}" "${0}" "${@}"
+    # shellcheck source=./xtrace.bsh
+    source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/xtrace.bsh
+    shellopts_with_xtrace
+    # shellcheck disable=SC2154
+    exec env SHELLOPTS="${shellopts_with_xtrace_out}" FLOCKER="${0}" flock --conflict-exit-code 75 --close --exclusive --nonblock "${flocker_lockfile}" "${0}" "${@}"
   else
     exec env FLOCKER="${0}" flock --conflict-exit-code 75 --close --exclusive --nonblock "${flocker_lockfile}" "${0}" "${@}"
   fi

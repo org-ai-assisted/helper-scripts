@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/bin/bash -e
 
 ## Copyright (C) 2012 - 2026 ENCRYPTED SUPPORT LLC <adrelanos@whonix.org>
 ## See the file COPYING for copying conditions.
@@ -51,7 +51,7 @@ live_mode_str='none'
 alt_kernel_cmdline_file="${alt_kernel_cmdline_file:-}"
 
 if ! [ -v writable_fs_lists_str ]; then
-  writable_fs_lists_str="$(/usr/libexec/helper-scripts/get_writable_fs_lists.sh)"
+  writable_fs_lists_str="$("${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/get_writable_fs_lists.sh)"
 fi
 readarray -t writable_fs_lists <<< "${writable_fs_lists_str}"
 IFS=' ' read -r -a safe_writable_fs_list <<< "${writable_fs_lists[0]:-}"
@@ -129,19 +129,19 @@ if [ "${live_state_str}" != 'persistent' ]; then
     live_status_detected_live_mode_environment_machine="iso-live"
     live_status_word_pretty="ISO"
     live_status_detected="true"
-    live_status_maybe_iso_live_message="<br/><u>This message can be safely ignored if only using this ISO to install to the hard drive.</u><br/>"
+    live_status_maybe_iso_live_message="<br><u>This message can be safely ignored if only using this ISO to install to the hard drive.</u><br>"
   elif [ "${live_mode_str}" = 'iso-live-semi-persistent' ] && [ "${live_state_str}" = 'semi-persistent-safe' ]; then
     live_status_detected_live_mode_environment_pretty="ISO Live (semi-persistent)"
     live_status_detected_live_mode_environment_machine="iso-live-semi-persistent"
     live_status_word_pretty="ISO"
     live_status_detected="true"
-    live_status_maybe_iso_live_message="<br/><u>This message can be safely ignored if only using this ISO to install to the hard drive.</u><br/>"
+    live_status_maybe_iso_live_message="<br><u>This message can be safely ignored if only using this ISO to install to the hard drive.</u><br>"
   elif [ "${live_mode_str}" = 'iso-live-semi-persistent' ] && [ "${live_state_str}" = 'semi-persistent-unsafe' ]; then
     live_status_detected_live_mode_environment_pretty="ISO Live (semi-persistent)"
     live_status_detected_live_mode_environment_machine="iso-live-semi-persistent-unsafe"
     live_status_word_pretty="ISO"
     live_status_detected="true"
-    live_status_maybe_iso_live_message="<br/><u>This message can be safely ignored if only using this ISO to install to the hard drive.</u><br/>"
+    live_status_maybe_iso_live_message="<br><u>This message can be safely ignored if only using this ISO to install to the hard drive.</u><br>"
   elif [ "${live_mode_str}" = 'grub-live' ] && [ "${live_state_str}" = 'live' ]; then
     live_status_detected_live_mode_environment_pretty="grub-live"
     live_status_detected_live_mode_environment_machine="grub-live"

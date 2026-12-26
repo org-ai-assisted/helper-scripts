@@ -131,6 +131,10 @@ class TestSTDisplay(TestCase):
             ("\x1b[m", "\x1b[m"),
             ("\x1b[;m", "\x1b[;m"),
             ("\x1b[;;;m", "\x1b[;;;m"),
+            ("\x1b[8m", "_[8m"),
+            ("\x1b[7;8m", "_[7;8m"),
+            ("\x1b[8;31mx\x1b[m", "_[8;31mx\x1b[m"),
+            ("\x1b[27;28m", "\x1b[27;28m"),
             ("\x1b[31m", "\x1b[31m"),
             ("\x1b[;31m", "\x1b[;31m"),
             ("\x1b[31;m", "\x1b[31;m"),
@@ -311,6 +315,34 @@ class TestSTDisplay(TestCase):
             r"0*38;0*2;\d+;0*253;\d+",
         ]
         self.run_stdisplay_cases(cases, sgr=2**24, exclude_sgr=exclude_sgr)
+
+    ## Note that range(x, y) enumerates values from x to y-1. 38, 48, 98, and
+    ## 108 are not whitelisted here.
+    SGR_SINGLE_FIELD_ALLOWED: set[int] = (
+        {0, 1, 2, 3, 4, 5, 7, 9}
+        | {21, 22, 23, 24, 25, 27, 28, 29}
+        | set(range(30, 38))
+        | {39}
+        | set(range(40, 48))
+        | {49}
+        | set(range(90, 98))
+        | set(range(100, 108))
+    )
+
+    def test_stdisplay_sgr_single_field_allow_list(self) -> None:
+        """
+        Tests all possible single-field SGR codes to ensure only known-safe
+        ones are left unsanitized.
+        """
+
+        for code in range(0, 256):
+            seq = f"\x1b[{code}m"
+            allowed = code in self.SGR_SINGLE_FIELD_ALLOWED
+            expected = seq if allowed else f"_[{code}m"
+            with self.subTest(code=code, allowed=allowed):
+                ## All single-field SGR codes are available when using 88
+                ## colors or more.
+                self.assert_stdisplay(seq, expected, sgr=88)
 
     def test_non_sgr_escape_sequences(self) -> None:
         """

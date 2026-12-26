@@ -944,7 +944,7 @@ set_grub_keymap() {
   done
   (IFS='-'; printf '%s\n' "${name_part_list[*]}" | sponge -- "${grub_kb_layout_dir}/user-layout.name")
 
-  rebuild_grub_config
+  rebuild_grub_config || return 1
 
   log notice "${FUNCNAME[0]}: GRUB keymap configuration success."
 }
@@ -995,7 +995,7 @@ build_all_grub_keymaps() {
     fi
   done
 
-  rebuild_grub_config
+  rebuild_grub_config || return 1
 
   log notice "${FUNCNAME[0]}: Done building keyboard layouts for GRUB."
 }
@@ -1094,9 +1094,6 @@ Type 'exit' to quit without changing keyboard layout settings.
       ## 'timeout' is not compatible with the pager and '--no-pager' is unwanted.
       #"${timeout_command[@]}" localectl --no-pager list-x11-keymap-layouts
       localectl-static list-x11-keymap-layouts
-      ## TODO: Minor. Replace above using 'pager' or similar?
-      #printf '%s\n' "${localectl_kb_layouts}" | pager
-      ##       localectl's default pager is better. It does not clear output of this script.
       continue
     fi
     if [ "${layout_str}" = 'help' ]; then

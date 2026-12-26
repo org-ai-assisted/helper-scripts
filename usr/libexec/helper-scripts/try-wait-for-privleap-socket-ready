@@ -25,8 +25,9 @@ source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/strings.bsh
 ## Wait up to 30-seconds for the privleap comm socket for this user to become
 ## available and able to be connected to.
 try_wait_for_privleap_socket_ready() {
-   local delay_ctr max_ctr
+   local delay_ctr max_ctr start_seconds
    delay_ctr=0
+   start_seconds="${SECONDS}"
 
    max_ctr="${privleap_socket_wait_max_ctr:-30}"
    if [ -z "${max_ctr}" ] \
@@ -36,7 +37,10 @@ try_wait_for_privleap_socket_ready() {
       max_ctr='30'
    fi
 
-   while [ "${delay_ctr}" -lt "${max_ctr}" ]; do
+   ## Bounded by elapsed time too: a probe of an unresponsive privleapd blocks
+   ## until its own timeout, so counting attempts alone would wait for minutes.
+   while [ "${delay_ctr}" -lt "${max_ctr}" ] \
+      && [ "$(( SECONDS - start_seconds ))" -lt "${max_ctr}" ]; do
       leaprun_useable_test 2>/dev/null || true
       if [ "${use_leaprun:-no}" = "yes" ]; then
          return 0

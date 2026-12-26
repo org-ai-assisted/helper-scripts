@@ -122,6 +122,82 @@ Arguments:
         ## The second line must still be waiting, unread.
         self.assertEqual(stdin_buf.read(), "second line\n")
 
+    def test_noblock_unclosed_tag_preserves_line_boundary(self) -> None:
+        """
+        Ensure that newlines don't get improperly stripped during sanitization
+        in --no-block mode.
+        """
+
+        stdout_buf_internal: BytesIO = BytesIO()
+        stdin_buf_internal: BytesIO = BytesIO()
+        stdout_buf: TextIOWrapper = TextIOWrapper(
+            buffer=stdout_buf_internal,
+            encoding="utf-8",
+            newline="\n",
+            errors="surrogateescape",
+        )
+        stdin_buf: TextIOWrapper = TextIOWrapper(
+            buffer=stdin_buf_internal,
+            encoding="utf-8",
+            newline="\n",
+            errors="surrogateescape",
+        )
+        stdin_buf.write("alpha <script\nbravo line\n")
+        stdin_buf.seek(0, 0)
+
+        with (
+            mock.patch.object(
+                sys, "argv", [self.argv0, "--no-block", "--", "nolimit"]
+            ),
+            mock.patch.object(sys, "stdin", stdin_buf),
+            mock.patch.object(sys, "stdout", stdout_buf),
+        ):
+            exit_code: int = sanitize_string_main()
+
+        stdout_buf.seek(0, 0)
+        self.assertEqual(stdout_buf.read(), "alpha \nbravo line\n")
+        self.assertEqual(exit_code, 0)
+
+    def test_noblock_delimiter_counts_against_max_length(self) -> None:
+        """
+        Ensure that newlines in text sanitized by --no-block are counted
+        against the maximum output length.
+        """
+
+        for untrusted_input, expected in (
+            ("\n" * 10, "\n\n\n\n\n"),
+            ("a\n" * 7, "a\na\na"),
+        ):
+            stdout_buf_internal: BytesIO = BytesIO()
+            stdin_buf_internal: BytesIO = BytesIO()
+            stdout_buf: TextIOWrapper = TextIOWrapper(
+                buffer=stdout_buf_internal,
+                encoding="utf-8",
+                newline="\n",
+                errors="surrogateescape",
+            )
+            stdin_buf: TextIOWrapper = TextIOWrapper(
+                buffer=stdin_buf_internal,
+                encoding="utf-8",
+                newline="\n",
+                errors="surrogateescape",
+            )
+            stdin_buf.write(untrusted_input)
+            stdin_buf.seek(0, 0)
+
+            with (
+                mock.patch.object(
+                    sys, "argv", [self.argv0, "--no-block", "--", "5"]
+                ),
+                mock.patch.object(sys, "stdin", stdin_buf),
+                mock.patch.object(sys, "stdout", stdout_buf),
+            ):
+                exit_code: int = sanitize_string_main()
+
+            stdout_buf.seek(0, 0)
+            self.assertEqual(stdout_buf.read(), expected)
+            self.assertEqual(exit_code, 0)
+
     def test_broken_pipe(self) -> None:
         """
         Ensure a closed downstream ends the run cleanly rather than raising.

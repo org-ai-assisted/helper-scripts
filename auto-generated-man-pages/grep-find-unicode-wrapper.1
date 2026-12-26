@@ -7,22 +7,20 @@
 .SH "SYNOPSIS"
 \fBgrep\-find\-unicode\-wrapper\fR [\fIGREP_OPTIONS\fR\|\.\|\.\|\.] [\fIPATH\fR\|\.\|\.\|\.]
 .SH "DESCRIPTION"
-\fBgrep\-find\-unicode\-wrapper\fR is a thin wrapper around \fBgrep\fR(1) that runs four pre\-configured passes against the supplied input, looking for suspicious Unicode characters: non\-ASCII bytes, Right\-to\-Left Override and related bidirectional control characters, and ASCII control characters\. Matching paths (with line numbers) are printed on standard output\.
+\fBgrep\-find\-unicode\-wrapper\fR is a thin wrapper around \fBgrep\fR(1) that runs a single pre\-configured pass against the supplied input, looking for suspicious bytes: any non\-ASCII byte (which is what the Right\-to\-Left Override and related bidirectional control characters encode to), and any ASCII control character other than tab and newline\. Matching paths are printed on standard output (via \fBstcat\fR(1), so control or non\-ASCII bytes in a filename are shown safely); \fBgrep\fR's own diagnostics on standard error are sanitized the same way\. A filename that itself contains a newline is split across output lines (an inherent \fBgrep \-l\fR line\-oriented limitation); the exit status still reports it correctly as found\.
 .P
-It exists to apply a fixed set of vetted regex patterns \- the same set referenced by the Unicode Trojan and "Trojan Source" advisories \- across whatever files the user names, while still letting the user inject their own \fBgrep\fR flags such as \fB\-\-recursive\fR\.
+It exists to apply a fixed, vetted byte class \- covering the non\-ASCII bytes that encode the Unicode Trojan and "Trojan Source" bidirectional control characters, plus the ASCII control bytes \- across whatever files the user names, while still letting the user inject their own \fBgrep\fR flags such as \fB\-\-recursive\fR\.
 .P
 This tool is \fBpipeline\-friendly\fR, not user\-friendly\. End users who just want to know whether a file or directory contains anything unsafe should use \fBtext\-safety\-scan\fR(1) instead\.
 .SS "Detection set"
-Each invocation runs four \fBgrep\fR passes (results are merged and de\-duplicated):
+A single \fBgrep\fR pass flags every byte that is not "clean", where clean means printable ASCII (\fB0x20\fR\-\fB0x7E\fR) plus tab (\fB0x09\fR) and newline (\fB0x0A\fR)\. Via the Perl regex \fB[^\ex09\ex0A\ex20\-\ex7E]\fR this matches:
 .IP "1." 4
-Non\-ASCII bytes via \fB[^\ex00\-\ex7F]\fR (Perl regex)\.
+Every non\-ASCII byte (\fB0x80\fR\-\fB0xFF\fR)\. Because the Unicode Trojan / "Trojan Source" bidirectional and formatting control characters (\fBU+061C\fR, \fBU+200E\fR, \fBU+200F\fR, \fBU+202A\fR\-\fBU+202E\fR, \fBU+2066\fR\-\fBU+2069\fR) all encode to UTF\-8 bytes \fB>= 0x80\fR, this flags any file containing one\.
 .IP "2." 4
-Non\-ASCII characters via \fB[^[:ascii:]]\fR (Perl regex)\.
-.IP "3." 4
-The bidirectional / formatting control characters listed in the Trojan Source advisory: \fBU+061C\fR, \fBU+200E\fR, \fBU+200F\fR, \fBU+202A\fR\-\fBU+202E\fR, \fBU+2066\fR\-\fBU+2069\fR\.
-.IP "4." 4
-ASCII control characters (\fBU+0000\fR\-\fBU+0008\fR, \fBU+000B\fR\-\fBU+001F\fR, \fBU+007F\fR)\.
+The ASCII control bytes \fB0x00\fR\-\fB0x08\fR, \fB0x0B\fR\-\fB0x1F\fR and \fB0x7F\fR (NUL, backspace, ESC, DEL, \|\.\|\.\|\.); tab and newline are the only control bytes treated as clean\.
 .IP "" 0
+.P
+A single pass is used on purpose: \fBgrep\fR then reads stdin, a \fB\-\fR operand and \fB\-\-recursive\fR exactly as it normally does, with no intermediate buffering of the input\.
 .P
 \fB\-\-binary\-files=text\fR is set so that NUL and backspace bytes are matched even in files \fBgrep\fR would otherwise classify as binary\.
 .SS "Forwarding user flags"
@@ -31,6 +29,13 @@ Anything passed on the command line is forwarded to \fBgrep\fR after the interna
 \fB\-\-recursive\fR (or \fB\-r\fR) to descend into directories\.
 .IP "\(bu" 4
 \fB\-l\fR / \fB\-L\fR selectors are not useful here; the wrapper already uses \fB\-\-files\-with\-matches\fR\.
+.IP "" 0
+.P
+The wrapper supplies BOTH the search pattern and the output format, so some \fBgrep\fR flags must not be passed:
+.IP "\(bu" 4
+A PATTERN flag (\fB\-e\fR, \fB\-f\fR, \fB\-\-regexp=\fR, \fB\-\-file=\fR) adds a second pattern\. \fBgrep \-P\fR accepts only one, so the scan aborts with \fBgrep: the \-P option only supports a single pattern\fR and exit \fB2\fR \- an error, NOT a false "clean" (see RETURN VALUES)\. The byte class is fixed and vetted; there is nothing to add\.
+.IP "\(bu" 4
+An OUTPUT\-FORMAT flag (\fB\-Z\fR / \fB\-\-null\fR, \fB\-o\fR, \fB\-c\fR, \fB\-n\fR, \|\.\|\.\|\.) is not supported\. Output is a sanitized, one\-path\-per\-line human\-readable list; \fB\-Z\fR / \fB\-\-null\fR in particular is silently mangled \- the paths pass through \fBsort\fR / \fBstcat\fR, which are line\-oriented, not NUL\-delimited \- so a NUL\-consuming caller must not rely on it\.
 .IP "" 0
 .SS "End\-of\-options ('\-\-')"
 This wrapper does \fBnot\fR insert \fB\-\-\fR between its own arguments and the user's\. That is by design: users may need to pass \fB\-\-\fR themselves as part of their \fBgrep\fR invocation\. It remains the responsibility of the caller to supply \fB\-\-\fR when separating options from filenames\.
@@ -45,6 +50,8 @@ These intentionally mirror \fBgrep\fR(1):
 .IP "" 0
 .P
 This is the right contract for use in pipelines and shell scripts (\fBif grep\-find\-unicode\-wrapper \-r \-\- src/; then \|\.\|\.\|\.\fR), but it is the opposite of what most other safety tools return (clean = 0)\. If you want "non\-zero means unsafe was found", use \fBtext\-safety\-scan\fR(1)\.
+.P
+Exit \fB2\fR is an ERROR, distinct from \fB1\fR (no match)\. A bare \fBif grep\-find\-unicode\-wrapper \|\.\|\.\|\.; then suspicious; fi\fR lumps BOTH \fB1\fR and \fB2\fR into the \fBelse\fR branch, so a scan error (an unreadable path, or a stray pattern flag as above) would be read as "nothing suspicious" \- a false clean\. When that distinction matters, branch on the three codes explicitly (see the last example)\.
 .SH "EXAMPLES"
 Scan a single file:
 .P
@@ -57,6 +64,10 @@ Scan a directory recursively:
 Use in a shell condition (note the inverted sense):
 .P
 \fBif grep\-find\-unicode\-wrapper \-\-recursive \-\- src/; then printf '%s\en' 'Suspicious characters found\.' >&2 exit 1 fi\fR
+.P
+Distinguish a scan error from a clean result (do not treat exit \fB2\fR as clean):
+.P
+\fBgrep\-find\-unicode\-wrapper \-\-recursive \-\- src/ case $? in 0) printf '%s\en' 'Suspicious characters found\.' >&2 ;; 1) : ;; # clean, no match *) printf '%s\en' 'Scan error \- treat as UNKNOWN, not clean\.' >&2 ;; esac\fR
 .SH "SEE ALSO"
 text\-safety\-scan(1), unicode\-show(1), grep(1)
 .P

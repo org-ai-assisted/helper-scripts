@@ -77,10 +77,10 @@ Copy standard input to standard output:
 
 <code>
 printf '%s' "${untrusted_string}" | stcat<br>
-stcat < /untrusted/file<br>
+stcat &lt; /untrusted/file<br>
 .<br>
 untrusted-cmd 2>&1 | stcat<br>
-# Or with Bash/Zsh syntax:<br>
+&#35; Or with Bash/Zsh syntax:<br>
 stcat &lt; &lt;(untrusted-cmd 2>&1)
 </code>
 
@@ -121,13 +121,13 @@ Copy standard input to standard output and optionally to a file:
 <code>
 printf '%s' "${untrusted_string}" | sttee<br>
 printf '%s' "${untrusted_string}" | sttee /trusted/file<br>
-sttee /trusted/file < /untrusted/file</br>
+sttee /trusted/file &lt; /untrusted/file<br>
 </code>
 
 Only `stsponge` can sanitize a file in-place:
 
 <code>
-stsponge /untrusted/file < /untrusted/file
+stsponge /untrusted/file &lt; /untrusted/file
 </code>
 
 ## EXAMPLE: STPRINT/STECHO
@@ -169,10 +169,10 @@ Print a variable as-is:
 
 <code>
 var="$(stprint "${untrusted_string}")"<br>
-## Or Bash/Zsh syntax:<br>
+&#35;&#35; Or Bash/Zsh syntax:<br>
 printf -v var '%s' "$(stprint "${red}Hey${nocolor}: ${untrusted_string}")"<br>
 .<br>
-## Raw print:<br>
+&#35;&#35; Raw print:<br>
 printf '%s' "${var}"
 </code>
 
@@ -181,11 +181,11 @@ Interpret wanted escapes before passing them:
 <code>
 red="$(printf '%b' "\033[31m")"<br>
 nocolor="$(printf '%b' "\033[m")"<br>
-## Or Bash/Zsh syntax:<br>
+&#35;&#35; Or Bash/Zsh syntax:<br>
 red=$"\033[31m"<br>
 nocolor=$"\033[m"<br>
 .<br>
-## Raw assignment:<br>
+&#35;&#35; Raw assignment:<br>
 var="$(stprint "${red}Hey${nocolor}: ${untrusted_string}")"
 </code>
 
@@ -200,7 +200,7 @@ when printing to the terminal later):
 
 <code>
 var="$(stprint "${untrusted_string}")" # OK<br>
-# Or with Bash/Zsh syntax:<br>
+&#35; Or with Bash/Zsh syntax:<br>
 printf -v var "$(stprint "${untrusted_string}")" # DANGER (format is '%b')<br>
 printf -v var '%b' "$(stprint "${untrusted_string}")" # DANGER
 </code>

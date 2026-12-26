@@ -67,11 +67,22 @@ def sanitize_stdin_noblock(
 
     try:
         for untrusted_line in sys.stdin:
+            if untrusted_line.endswith("\n"):
+                untrusted_line = untrusted_line[:-1]
+                line_delimiter = "\n"
+            else:
+                line_delimiter = ""
             sanitized_string: str = sanitize_string(untrusted_line)
             if max_string_length is not None:
                 sanitized_string = sanitized_string[:max_string_length]
                 max_string_length -= len(sanitized_string)
             sys.stdout.write(sanitized_string)
+            if max_string_length is not None and max_string_length <= 0:
+                sys.stdout.flush()
+                break
+            sys.stdout.write(line_delimiter)
+            if max_string_length is not None:
+                max_string_length -= len(line_delimiter)
             sys.stdout.flush()
             if max_string_length is not None and max_string_length <= 0:
                 break

@@ -218,16 +218,16 @@ def get_sgr_pattern(
     if sgr >= 88:  ## 88 and 256 colors
         ## 88 colors is not well documented but the few terminals that support
         ## it are very common (xterm, rxvt, Eterm). The terminfo library links
-        ## the 88 variant to the 256 one with the 'use=' keyword. The "real" 88
-        ## color layout is not implemented as the commentator could not
-        ## identify it.
+        ## the 88 variant to the 256 one with the 'use=' keyword.
         ## https://lists.gnu.org/archive/html/bug-ncurses/2020-03/msg00025.html
-        ## TODO: verify which attributes should stay. # pylint: disable=fixme
-        pal_88color = r"0*([2-5]|[7-9]|2[1-5]|2[7-9]|39|49)"
-        range_8bit = r"0*([0-1]?[0-9]?[0-9]|2[0-4][0-9]|25[0-5])"
+        sgr_attr = r"0*([2-579]|2[1-5]|2[7-9]|39|49)"
+        ## Each value must match in exactly one way. If the alternatives could
+        ## also consume leading zeros, a failing sequence of many fields would
+        ## backtrack exponentially and untrusted text could hang the caller.
+        range_8bit = r"0*(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])"
         pal_8bit = rf"0*[3-4]8;0*5;{range_8bit}"
         pal_8bit_std = rf"0*[3-4]8:0*5:{range_8bit}"
-        sgr_combo = rf"{sgr_combo}|{pal_88color}|{pal_8bit}|{pal_8bit_std}"
+        sgr_combo = rf"{sgr_combo}|{sgr_attr}|{pal_8bit}|{pal_8bit_std}"
     if sgr >= 2**24:  ## 16777216 colors
         pal_24bit = rf"0*[3-4]8;0*2;{range_8bit};{range_8bit};{range_8bit}"
         pal_24bit_std = rf"0*[3-4]8:0*2:{range_8bit}:{range_8bit}:{range_8bit}"

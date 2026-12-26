@@ -9,6 +9,9 @@ set -o errexit
 set -o nounset
 set -o errtrace
 set -o pipefail
+shopt -s inherit_errexit
+shopt -s shift_verbose
+export LC_ALL=C
 
 check_grep_status() {
   if [ "$1" = "0" ]; then
@@ -21,109 +24,108 @@ check_grep_status() {
   fi
 }
 
-command -v stecho >/dev/null
-command -v sort >/dev/null
-
 ## end-of-options ("--"):
 ## There is intentionally not use of end-of-options, because this a wrapper
 ## around 'grep' and the user is supposed to inject their own command line
 ## options such as for example '--recursive'. It remains the responsibility of
 ## the user to use end-of-options.
 
-## TODO: stdin support is broken. With "$@" empty, grep reads from stdin -
-## but the four grep invocations below run sequentially, so only the FIRST
-## one consumes the piped bytes; the remaining three see EOF and silently
-## report "no match", which can produce a false negative (notably for the
-## RHSB-2021-007 trojan codepoint check at the third grep and the ASCII
-## control / NUL check at the fourth). For now callers must pass a path;
-## if they have stdin they must stage it via mktemp themselves (see
-## unicode-testscript). Fix would be to slurp stdin into a tempfile here
-## when "$#" -eq 0, then 'set -- "$tmpfile"'. A bash variable will not work
-## because variables silently drop NUL bytes and the fourth grep is
-## specifically scanning for NULs. Pipes are not seekable so we cannot rewind
-## between greps either.
-
 ## --binary-files=text - required to find backspace and null character
 grep_args=(
   --files-with-matches
-  --line-number
   --binary-files=text
 )
 
-set +o errexit
-
-one="$(LC_ALL=C grep "${grep_args[@]}" --perl-regexp '[^\x00-\x7F]' "$@")"
-check_grep_status "$?"
-
-two="$(LC_ALL=C grep "${grep_args[@]}" --perl-regexp "[^[:ascii:]]" "$@")"
-check_grep_status "$?"
-
-## https://access.redhat.com/security/vulnerabilities/RHSB-2021-007
-## https://lintian.debian.org/tags/unicode-trojan
+## Flag every byte that is NOT clean. Clean == printable ASCII (0x20-0x7E) plus
+## tab (0x09) and newline (0x0A); the negated class '[^\x09\x0A\x20-\x7E]' thus
+## matches both suspicious groups this tool exists to catch:
+##   - Every non-ASCII byte (0x80-0xFF). This flags the Unicode Trojan-Source
+##     bidi codepoints (U+061C, U+200E, U+200F, U+202A-U+202E, U+2066-U+2069),
+##     whose UTF-8 encodings are all >= 0x80:
+##       https://access.redhat.com/security/vulnerabilities/RHSB-2021-007
+##       https://lintian.debian.org/tags/unicode-trojan
+##   - The ASCII control bytes 0x00-0x08, 0x0B-0x1F and 0x7F (NUL, backspace,
+##     ESC, DEL, ...); tab and newline are the only control bytes treated as
+##     clean.
 ##
-## '--perl-regexp':
-## Not using 'grep's '--perl-regexp' option for three.
-## Because not mentioned in above links and can lead to the following error message:
-# grep: PCRE2 does not support \F, \L, \l, \N{name}, \U, or \u
-#three="$(LC_ALL=C grep "${grep_args[@]}" $'[\u061C\u200E\u200F\u202A\u202B\u202C\u202D\u202E\u2066\u2067\u2068\u2069]' "$@")"
-## Using different syntax to avoid encoding issue.
+## A SINGLE grep pass is deliberate. The byte class is self-contained, so grep
+## reads stdin, a '-' operand, '--include' and '-r' exactly as it always does:
+## argv is passed through UNTOUCHED, a stdin match is labelled '(standard input)'
+## by grep itself, and '-r' with no path recurses the working directory (and does
+## not read stdin) just like plain grep. With only one pass there is no stdin to
+## keep seekable across passes, hence no tempfile, no pipe-drain mismatch, and no
+## need to predict grep's stdin-vs-file behaviour from its options.
+## The byte class is supplied via '--regexp=' (an option), never as a positional
+## pattern operand. A positional pattern would be the first non-option argument,
+## which 'POSIXLY_CORRECT=1' treats as the end of options (every following user
+## flag and '--' then becomes a filename), and a user '-e'/'-f' before it would
+## demote it from pattern to filename. As an option it is immune to both.
+## Stream grep's matched paths through 'sort --unique' (stable, deduped output)
+## and 'stcat' (the stdin counterpart of 'stecho': sanitizes control and
+## non-ASCII bytes in attacker-controlled filenames). Streaming -- rather than a
+## 'matches="$(...)"' command substitution -- avoids two command-substitution
+## traps: it strips a trailing newline (a newline-only filename would read as
+## empty) and it caps the result at MAX_ARG_STRLEN (a large '-r' scan would abort
+## with E2BIG). ('-Z'/'--null' output is NOT supported: 'sort'/'stcat' are
+## line-oriented and this tool's output is sanitized human-readable paths, not a
+## NUL-delimited stream.)
 ##
-## testfile content:
-## 15.0.4
+## 'NO_COLOR=1' forces 'stcat' to strip EVERY SGR escape. Without it, stdisplay
+## preserves SGR sequences on a color terminal, so a filename like
+## 'x\x1b[8mhidden' (SGR conceal) would print its raw ESC and hide itself and the
+## following paths. These are FILENAMES, never colourised content, so all ESCs
+## are hostile. grep's OWN stderr is sanitized the same way (a diagnostic such as
+## 'grep: <name>: Permission denied' otherwise leaks the raw operand name to the
+## terminal); the stderr sanitizer is a process substitution, so it does not add
+## a PIPESTATUS element.
 ##
-## hexdump:
-## 0000000 3531 302e 342e 000a
-## 0000007
+## Capture the WHOLE pipe status, not grep's alone. The exit comes from grep's
+## own status (index 0: 0 match / 1 no-match / 2 error), but a FAILURE of 'sort'
+## or 'stcat' (OOM, disk-full, a missing binary, a crash on a crafted filename)
+## means the emitted path list is incomplete or corrupt, so it FAILS CLOSED with
+## an error rather than report a possibly-misleading match / no-match. The
+## pipeline runs on the LHS of '||' (where 'errexit' is disabled, so grep's
+## legitimate no-match exit 1 does not abort the script); the RHS group runs
+## ONLY on failure and its FIRST statement reads PIPESTATUS, before any command
+## has reset it. No 'set +o errexit' toggle (R-011) and no '|| true' ('true' is
+## a command and would reset PIPESTATUS to 0, reading every no-match as a match).
+grep_status=0
+sort_status=0
+cat_status=0
+LC_ALL=C grep "${grep_args[@]}" --perl-regexp --regexp='[^\x09\x0A\x20-\x7E]' "$@" \
+     2> >(NO_COLOR=1 stcat >&2) \
+  | sort --unique \
+  | NO_COLOR=1 stcat \
+  || {
+    pipe_status=("${PIPESTATUS[@]}")
+    grep_status="${pipe_status[0]}"
+    sort_status="${pipe_status[1]}"
+    cat_status="${pipe_status[2]}"
+  }
+## A 'sort' / 'stcat' failure leaves the matched-path list incomplete or corrupt:
+## fail closed with error code 2 rather than report a possibly misleading match
+## (0) / no-match (1). A missing 'sort' / 'stcat' binary surfaces here too (exit
+## 127 from the pipe), replacing the old preflight guard.
 ##
-## sha512sum testfile
-## 0196f0043f8a77fb1d757acae601b460026b02857341c3ec407fbf0a88471882eae5beaa517afebabc63fabe21c84d10a2a67f9655ea2026d9b9b8f61969f585
-three="$(LC_ALL=C grep "${grep_args[@]}" --fixed-strings \
-  -e $'\xD8\x9C' \
-  -e $'\xE2\x80\x8E' \
-  -e $'\xE2\x80\x8F' \
-  -e $'\xE2\x80\xAA' \
-  -e $'\xE2\x80\xAB' \
-  -e $'\xE2\x80\xAC' \
-  -e $'\xE2\x80\xAD' \
-  -e $'\xE2\x80\xAE' \
-  -e $'\xE2\x81\xA6' \
-  -e $'\xE2\x81\xA7' \
-  -e $'\xE2\x81\xA8' \
-  -e $'\xE2\x81\xA9' \
-  "$@")"
-check_grep_status "$?"
+## This runs BEFORE 'check_grep_status' on purpose: when 'sort' is absent or dies
+## early it closes grep's stdout, so grep is killed by SIGPIPE and reports 141 --
+## a status 'check_grep_status' would 'exit 141' on, never reaching this normaliser.
+## The downstream failure is the real cause, so it wins: exit 2.
+if [ "${sort_status}" != "0" ] || [ "${cat_status}" != "0" ]; then
+  printf '%s\n' \
+    "$0: ERROR: output pipeline failed (sort=${sort_status} stcat=${cat_status}). Exiting 2." >&2
+  exit 2
+fi
 
-## ASCII control characters.
-four="$(LC_ALL=C grep "${grep_args[@]}" --perl-regexp '[\x00-\x08\x0B-\x1F\x7F]' "$@")"
-check_grep_status "$?"
+check_grep_status "${grep_status}"
 
-set -o errexit
-
-#result="\
-#$one
-#$two
-#$three
-#$four"
-## Problem: Extraneous newline at the end.
-#output_message="$(printf '%s' "$result" | sort --unique)"
-
-output_message="$(
-  {
-    [ -n "${one:-}"   ] && printf '%s\n' "$one"   || true
-    [ -n "${two:-}"   ] && printf '%s\n' "$two"   || true
-    [ -n "${three:-}" ] && printf '%s\n' "$three" || true
-    [ -n "${four:-}"  ] && printf '%s\n' "$four"  || true
-  } | sort --unique
-)"
-
-if [ "$output_message" = "" ]; then
-  ## No matches found, therefore 'exit 1'.
-  ## This is consistent with 'grep', which also exits non-zero if no match has been found.
+## Decide the exit status from grep's own status, never from whether any path was
+## printed: '-q'/'--quiet', an empty '--label=' and a newline-only filename each
+## legitimately yield a match (grep exit 0) with no printable output, so an
+## output-emptiness test would misreport them as "no match".
+if [ "${grep_status}" = "1" ]; then
+  ## No match. Mirrors 'grep', which also exits non-zero when nothing matched.
   exit 1
 fi
 
-## Use 'stecho' in case the file names itself contain unicode.
-stecho "$output_message"
-
-## Matches found, therefore 'exit 0'.
-## This is consistent with 'grep', which also exits 0 if matches have been found.
+## grep exited 0: matches found (already printed above). Exit 0, mirroring 'grep'.

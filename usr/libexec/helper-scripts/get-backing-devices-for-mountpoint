@@ -35,9 +35,8 @@ def find_backing_items(path):
 
     path_obj = Path(path)
 
-    ## TODO: Good idea?
-    #path_obj = path_obj.resolve()
-    #path = str(path_obj)
+    path_obj = path_obj.resolve()
+    path = str(path_obj)
 
     print(f"path: {path}", file=sys.stderr)
 

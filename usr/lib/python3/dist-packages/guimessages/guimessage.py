@@ -7,9 +7,9 @@
 import sys
 import signal
 
-import yaml
+import yaml  # type: ignore[import-untyped]
 
-from PyQt5 import QtGui, QtWidgets
+from PyQt6 import QtCore, QtGui, QtWidgets
 from guimessages import translations
 
 
@@ -32,13 +32,23 @@ class gui_message(QtWidgets.QMessageBox):
     def initUI(self):
         self.setWindowIcon(QtGui.QIcon("/usr/share/icons/gnome/24x24/status/info.png"))
 
-        self.setIcon(getattr(QtWidgets.QMessageBox, self.icon))
-        self.setStandardButtons(getattr(QtWidgets.QMessageBox, self.button))
+        ## PyQt6 scopes these enums: QMessageBox.Information -> Icon.Information,
+        ## QMessageBox.Ok -> StandardButton.Ok. Resolve via the scoped enum
+        ## classes so existing YAML icon/button names ('Information', 'Ok', ...)
+        ## keep working unchanged.
+        self.setIcon(getattr(QtWidgets.QMessageBox.Icon, self.icon))
+        self.setStandardButtons(
+            getattr(QtWidgets.QMessageBox.StandardButton, self.button)
+        )
+
+        ## Qt 6.14 flips the QMessageBox default AutoText -> PlainText; YAML
+        ## messages contain HTML, so declare RichText before setText.
+        self.setTextFormat(QtCore.Qt.TextFormat.RichText)
 
         self.setWindowTitle(self._('title'))
         self.setText(self._('message'))
 
-        self.exec_()
+        self.exec()
 
 def main():
     signal.signal(signal.SIGINT, signal.SIG_DFL)
@@ -48,7 +58,7 @@ def main():
     ## collector does not destroy it.
     # pylint: disable=unused-variable
     message = gui_message(sys.argv[1], sys.argv[2])
-    sys.exit(app.exec_())
+    sys.exit(app.exec())
 
 if __name__ == "__main__":
     main()

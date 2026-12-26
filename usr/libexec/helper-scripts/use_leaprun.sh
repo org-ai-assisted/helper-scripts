@@ -40,16 +40,20 @@ You might be able to create a privleap socket by executing: sudo leapctl --creat
       return 0
    fi
 
-   ## Record socat's exit code and stderr, to catch things like AppArmor exec
-   ## denials.
-   local socat_output socat_exit_code
-   socat_exit_code=0
-   socat_output="$(socat UNIX-CONNECT:"${comm_socket}",connect-timeout=2 STDIO <<< '' 2>&1)" || socat_exit_code="$?"
-   if [ "${socat_exit_code}" != '0' ]; then
-      leaprun_useable_result="${0}: WARNING: privleapd is not reachable on socket '${comm_socket}'. Cannot use privleap.
+   ## Ask privleapd a real question. A bare connect() that hangs up without
+   ## sending a request is a protocol violation, which privleapd logs as an ERROR.
+   ## 'timeout' bounds a privleapd that accepts the connection but never answers.
+   ## '/dev/null' because leaprun makes its stdin non-blocking.
+   local leaprun_output leaprun_exit_code
+   leaprun_exit_code=0
+   leaprun_output="$(timeout --kill-after=10 10 leaprun --check -- leaprun-useable-test 2>&1 </dev/null)" || leaprun_exit_code="$?"
+   ## 1: privleapd answered, but this account may not run the test action. It may
+   ## still be authorized for others, so privleap is usable.
+   if [ "${leaprun_exit_code}" != '0' ] && [ "${leaprun_exit_code}" != '1' ]; then
+      leaprun_useable_result="${0}: WARNING: privleapd did not answer on socket '${comm_socket}'. Cannot use privleap.
 
-socat exit code: '${socat_exit_code}'
-socat output: '${socat_output}'"
+leaprun exit code: '${leaprun_exit_code}'
+leaprun output: '${leaprun_output}'"
       leaprun_useable_output "${leaprun_useable_result}"
       return 0
    fi

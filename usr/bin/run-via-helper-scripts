@@ -21,6 +21,7 @@ set -o pipefail
 set -o errtrace
 shopt -s inherit_errexit
 shopt -s shift_verbose
+export LC_ALL=C
 
 if [ "$#" -lt 1 ]; then
    printf '%s\n' "usage: ${0##*/} <tool|command> [args...]" >&2
@@ -33,32 +34,24 @@ fi
 ## levels up.
 if [ ! -v HELPER_SCRIPTS_PATH ]; then
    self_file="$(readlink -f -- "${BASH_SOURCE[0]}")"
-   HELPER_SCRIPTS_PATH="$(cd -- "$(dirname -- "$self_file")/../.." && pwd)"
+   HELPER_SCRIPTS_PATH="$(cd -- "$(dirname -- "${self_file}")/../.." && pwd)"
 fi
 export HELPER_SCRIPTS_PATH
 
-PYTHONPATH="${HELPER_SCRIPTS_PATH}/usr/lib/python3/dist-packages${PYTHONPATH:+:${PYTHONPATH}}"
-export PYTHONPATH
+## Point PATH + PYTHONPATH at this tree so a bare tool name resolves here. Single
+## source of truth, shared with the build set-sites. HELPER_SCRIPTS_PATH is set
+## above (self-located when it was unset).
+# shellcheck source=../libexec/helper-scripts/helper-scripts-env.bsh
+source "${HELPER_SCRIPTS_PATH}/usr/libexec/helper-scripts/helper-scripts-env.bsh"
 
 tool="$1"
 shift
 
-## A bare name resolves to this helper-scripts' usr/bin (so callers can say
-## 'run-via-helper-scripts stcat ...'); anything with a '/' runs as given.
-case "$tool" in
-   */*)
-      ## Already a path; run as given.
-      ;;
-   *)
-      if [ -x "${HELPER_SCRIPTS_PATH}/usr/bin/${tool}" ]; then
-         tool="${HELPER_SCRIPTS_PATH}/usr/bin/${tool}"
-      fi
-      ;;
-esac
+## A bare name now resolves via the prepended PATH; a '/'-path runs as given.
 
 ## Run as a child rather than 'exec', so this wrapper stays visible in the
 ## process tree (the call chain is easier to debug); forward the tool's
 ## exit code.
 exit_code=0
-"$tool" "$@" || exit_code="$?"
-exit "$exit_code"
+"${tool}" "$@" || exit_code="$?"
+exit "${exit_code}"

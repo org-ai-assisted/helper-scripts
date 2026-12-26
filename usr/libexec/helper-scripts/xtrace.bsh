@@ -65,15 +65,16 @@ output_cmd_set() {
    fi
 }
 
-## Echo $SHELLOPTS with 'xtrace' present exactly once, for passing to a re-exec
-## that resets the environment so the child re-enables xtrace.
+## Set shellopts_with_xtrace_out to $SHELLOPTS with 'xtrace' present exactly once,
+## for a re-exec that resets the environment so the child re-enables xtrace.
+# shellcheck disable=SC2034
 shellopts_with_xtrace() {
    case ":${SHELLOPTS-}:" in
       *:xtrace:*)
-         printf '%s' "${SHELLOPTS-}"
+         printf -v shellopts_with_xtrace_out '%s' "${SHELLOPTS-}"
          ;;
       *)
-         printf '%s' "${SHELLOPTS-}:xtrace"
+         printf -v shellopts_with_xtrace_out '%s' "${SHELLOPTS:+${SHELLOPTS}:}xtrace"
          ;;
    esac
 }

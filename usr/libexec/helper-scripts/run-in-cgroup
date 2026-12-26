@@ -10,8 +10,14 @@ set -o errtrace
 shopt -s inherit_errexit
 shopt -s shift_verbose
 
-## shellcheck source=../../../../helper-scripts/usr/libexec/helper-scripts/log_run_die.sh
+## shellcheck source=./manage_lc_all_c.bsh
+source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/manage_lc_all_c.bsh
+enable_lc_all_c
+
+## shellcheck source=./log_run_die.sh
 source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/log_run_die.sh
+## shellcheck source=./strings.bsh
+source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/strings.bsh
 
 run_in_cgroup() {
   local do_detach cgroup_root cgroup_name random_uuid_file cgroup_path \
@@ -41,6 +47,12 @@ run_in_cgroup() {
         ;;
     esac
   done
+
+  if [ "${cgroup_name_option_used}" = 'true' ] \
+    && ! validate_safe_filename cgroup_name ; then
+    log error "Invalid --cgroup-name '${cgroup_name}': must be a safe single path component!"
+    exit 1
+  fi
 
   if [ "$#" = '0' ]; then
     log error "No command specified to run in new cgroup!"
@@ -74,6 +86,7 @@ run_in_cgroup() {
   ##
   ## https://forums.whonix.org/t/constrained-system-resources-program-starter-wrapper/10914
 
+  ## style-ok: lpe-symlink-follow -- cgroup_name is a single path component, and cgroup.procs cannot be a symlink.
   if ! printf '%s\n' "$$" > "${cgroup_path}/cgroup.procs"; then
     log error "Cannot add parent process to cgroup '${cgroup_name}'!"
     rmdir -- "${cgroup_path}" \
@@ -91,6 +104,8 @@ run_in_cgroup() {
   if [ "${cgroup_name_option_used}" != 'true' ]; then
     printf '%s\n' "${cgroup_path}"
   fi
+
+  disable_lc_all_c
 
   if [ "${do_detach}" = 'true' ]; then
     ## Detach and exit. This is mostly useful for shell scripts that need this

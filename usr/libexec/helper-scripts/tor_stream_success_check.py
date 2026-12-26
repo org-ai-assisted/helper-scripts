@@ -43,6 +43,7 @@ import threading
 from stem import StreamStatus
 from stem.control import EventType
 from stem.connection import connect
+from stdisplay.stdisplay import stdisplay
 
 try:
     timeout = float(sys.argv[1])
@@ -72,7 +73,8 @@ controller.remove_event_listener(stream_event)
 controller.close()
 
 if found:
-    print("STREAM SUCCEEDED target={}".format(observed.get("target", "<unknown>")))
+    target = stdisplay(str(observed.get("target", "<unknown>")), sgr=-1)
+    print("STREAM SUCCEEDED target={}".format(target))
     sys.exit(0)
 
 print("no STREAM reached SUCCEEDED within {}s".format(timeout))
