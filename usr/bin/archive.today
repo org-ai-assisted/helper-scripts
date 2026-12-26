@@ -8,7 +8,7 @@
 
 from html.parser import HTMLParser
 import argparse
-import requests
+import requests  # type: ignore[import-untyped]
 import sys
 import time
 
@@ -330,7 +330,7 @@ hostname_list = [
 onion_service = "archiveiya74codqgiixo33q62qlrqtkgmcitqx5u2oeqnmn5bpcbiyd.onion"
 tor_ip = "127.0.0.1"
 tor_port = 9050
-tor_proxies = {}
+tor_proxies: dict[str, str] = {}
 init_headers = {
     "User-Agent": user_agent
 }
