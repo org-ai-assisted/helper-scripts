@@ -16,6 +16,7 @@ from stdisplay.stprint import main
 
 if __name__ == "__main__":
     ## Stop silently, like cat, on Ctrl-C and when the reader closes the pipe.
-    signal.signal(signal.SIGINT, signal.SIG_DFL)
+    if signal.getsignal(signal.SIGINT) != signal.SIG_IGN:
+        signal.signal(signal.SIGINT, signal.SIG_DFL)
     signal.signal(signal.SIGPIPE, signal.SIG_DFL)
     main()

@@ -3,6 +3,8 @@
 ## Copyright (C) 2025 - 2025 ENCRYPTED SUPPORT LLC <adrelanos@whonix.org>
 ## See the file COPYING for copying conditions.
 
+## style-ok: no-strict - sourced library.
+
 source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/get_colors.sh
 source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/log_run_die.sh
 source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/strings.bsh
@@ -21,25 +23,25 @@ is_addr_port(){
     [ "$(printf '%s' "${addr_port}" | tr -cd ":" | wc -c)" != 1 ] ||
     [ "${port}" = "${addr}" ]
   then
-    die 2 "${underline}is_addr_port test:${nounderline} Invalid address:port assignment: ${addr_port}"
+    die 2 "is_addr_port test: Invalid address:port assignment: ${addr_port}"
   fi
 
   is_integer "${port}" ||
-    die 2 "${underline}is_addr_port test:${nounderline} Invalid port '${port}', not an integer."
+    die 2 "is_addr_port test: Invalid port '${port}', not an integer."
 
   if [ "${port}" -gt 0 ] && [ "${port}" -le 65535 ]; then
     true "is_addr_port test: Valid port: '${port}'"
   else
-    die 2 "${underline}is_addr_port test:${nounderline} Invalid port '${port}', not within range: 1-65535."
+    die 2 "is_addr_port test: Invalid port '${port}', not within range: 1-65535."
   fi
 
   for quad in $(printf '%s\n' "${addr}" | tr "." " "); do
     is_integer "${quad}" ||
-      die 2 "${underline}is_addr_port test:${nounderline} Invalid address '${addr}', '${quad}' is not an integer."
+      die 2 "is_addr_port test: Invalid address '${addr}', '${quad}' is not an integer."
     if [ "${quad}" -ge 0 ] && [ "${quad}" -le 255 ]; then
       true "Valid quad '${quad}'"
     else
-      die 2 "${underline}is_addr_port test:${nounderline} Invalid address '${addr}', '${quad}' not within range: 0-255."
+      die 2 "is_addr_port test: Invalid address '${addr}', '${quad}' not within range: 0-255."
     fi
   done
 }
