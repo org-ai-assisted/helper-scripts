@@ -165,10 +165,11 @@ case "${XDG_SESSION_TYPE}" in
       ## Held while swaylock runs, so that another call for this display can tell
       ## an already locked screen from a compositor that refused to lock.
       ## Without the lock file, the screen still has to be locked.
-      already_locked='no'
-      if [ -n "${XDG_RUNTIME_DIR:-}" ] && [ -n "${WAYLAND_DISPLAY:-}" ] \
-         && exec {display_lock_fd}>"${XDG_RUNTIME_DIR}/lock-screen-${WAYLAND_DISPLAY//\//_}.lock"; then
-         flock --nonblock "${display_lock_fd}" || already_locked='yes'
+      display_name="${WAYLAND_DISPLAY:-wayland-0}"
+      other_call_exit_code='0'
+      if [ -n "${XDG_RUNTIME_DIR:-}" ] \
+         && exec {display_lock_fd}>"${XDG_RUNTIME_DIR}/lock-screen-${display_name//\//_}.lock"; then
+         flock --nonblock --conflict-exit-code 75 "${display_lock_fd}" || other_call_exit_code="$?"
       fi
       if [ -f /usr/share/kicksecure/marker ]; then
          swaylock_args=( --color 000000 --image /usr/share/kicksecure/lock-screen-background.png )
@@ -180,12 +181,17 @@ case "${XDG_SESSION_TYPE}" in
          swaylock_args=( --color 000000 --image /usr/share/desktop-config-dist/lock-screen-background.png )
       fi
       swaylock_output="$(swaylock "${swaylock_args[@]}" --scaling fit 2>&1)" || swaylock_exit_code="$?"
+      ## Checked again, because the other call may have been refused, too.
+      if [ "${other_call_exit_code}" = '75' ]; then
+         other_call_exit_code='0'
+         flock --nonblock --conflict-exit-code 75 "${display_lock_fd}" || other_call_exit_code="$?"
+      fi
       if [ -n "${display_lock_fd:-}" ]; then
          exec {display_lock_fd}>&-
       fi
       ## swaylock exits with 2 if the screen is already locked, but also if the
       ## compositor refused to lock.
-      if [ "${swaylock_exit_code}" = '2' ] && [ "${already_locked}" = 'yes' ]; then
+      if [ "${swaylock_exit_code}" = '2' ] && [ "${other_call_exit_code}" = '75' ]; then
          exit 0
       fi
       if [ "${swaylock_exit_code}" != '0' ]; then
