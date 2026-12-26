@@ -38,8 +38,8 @@ subset is a partial gate that gives false assurance while the undetectable
 vectors above stay open; detecting even that subset needs a semantic SGR parser
 (reordering, zero-padding, colon/semicolon, split sequences), not the clean
 pure-regex allow-list; and it breaks legitimate fg==bg use. The robust guarantee
-for untrusted text is to disable SGR entirely (`NO_COLOR` / `TERM=dumb`), which
-stdisplay honors.
+for untrusted text is to disable SGR entirely with `NO_COLOR=1`. `TERM=dumb`
+does so only while `COLORTERM` is unset: `COLORTERM=truecolor` takes precedence.
 
 Related precision gap (render-only, accepted): the 8-bit color index is
 allow-listed as 0-255 at any depth `>= 88`, so an 88-color terminal (indices

@@ -73,7 +73,9 @@ stcat < /untrusted/file
 .br
 untrusted\-cmd 2>&1 | stcat
 .br
-\fRstcat < <(untrusted\-cmd 2>&1)
+# Or with Bash/Zsh syntax:
+.br
+stcat < <(untrusted\-cmd 2>&1)\fR
 .P
 Concatenate files:
 .P
@@ -106,7 +108,9 @@ Copy standard input to standard output and optionally to a file:
 .br
 printf '%s' "${untrusted_string}" | sttee /trusted/file
 .br
-sttee /trusted/file < /untrusted/file<br>\fR
+sttee /trusted/file < /untrusted/file
+.br
+\fR
 .P
 Only \fBstsponge\fR can sanitize a file in\-place:
 .P
@@ -140,14 +144,15 @@ Print a variable as\-is:
 .P
 \fBvar="$(stprint "${untrusted_string}")"
 .br
-\fR
-.SH "Or Bash/Zsh syntax:<br>"
+## Or Bash/Zsh syntax:
+.br
 printf \-v var '%s' "$(stprint "${red}Hey${nocolor}: ${untrusted_string}")"
 .br
 \&\.
 .br
-.SH "Raw print:<br>"
-printf '%s' "${var}" </code>
+## Raw print:
+.br
+printf '%s' "${var}"\fR
 .P
 Interpret wanted escapes before passing them:
 .P
@@ -155,16 +160,17 @@ Interpret wanted escapes before passing them:
 .br
 nocolor="$(printf '%b' "\e033[m")"
 .br
-\fR
-.SH "Or Bash/Zsh syntax:<br>"
+## Or Bash/Zsh syntax:
+.br
 red=$"\e033[31m"
 .br
 nocolor=$"\e033[m"
 .br
 \&\.
 .br
-.SH "Raw assignment:<br>"
-var="$(stprint "${red}Hey${nocolor}: ${untrusted_string}")"
+## Raw assignment:
+.br
+var="$(stprint "${red}Hey${nocolor}: ${untrusted_string}")"\fR
 .SS "EXAMPLE: STPRINT MISUSE"
 \fIWarning\fR: Reinterpreting the escapes from the data returned from \fBstprint\fR is insecure\. A stack of previously uninterpreted escape sequences will be evaluated\.
 .P
@@ -172,9 +178,11 @@ Do \fINOT\fR reinterpret the escape sequences on variable assignment (dangerous 
 .P
 \fBvar="$(stprint "${untrusted_string}")" # OK
 .br
-\fRprintf \-v var "$(stprint "${untrusted_string}")" # DANGER (format is '%b')
+# Or with Bash/Zsh syntax:
 .br
-printf \-v var '%b' "$(stprint "${untrusted_string}")" # DANGER
+printf \-v var "$(stprint "${untrusted_string}")" # DANGER (format is '%b')
+.br
+printf \-v var '%b' "$(stprint "${untrusted_string}")" # DANGER\fR
 .P
 Do \fINOT\fR reinterpret the escape sequences when printing a variable\. One more layer of escapes will be interpreted:
 .P
