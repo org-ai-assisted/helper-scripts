@@ -162,6 +162,14 @@ case "${XDG_SESSION_TYPE}" in
       ;;
    wayland)
       swaylock_exit_code='0'
+      ## Held while swaylock runs, so that another call for this display can tell
+      ## an already locked screen from a compositor that refused to lock.
+      ## Without the lock file, the screen still has to be locked.
+      already_locked='no'
+      if [ -n "${XDG_RUNTIME_DIR:-}" ] && [ -n "${WAYLAND_DISPLAY:-}" ] \
+         && exec {display_lock_fd}>"${XDG_RUNTIME_DIR}/lock-screen-${WAYLAND_DISPLAY//\//_}.lock"; then
+         flock --nonblock "${display_lock_fd}" || already_locked='yes'
+      fi
       if [ -f /usr/share/kicksecure/marker ]; then
          swaylock_args=( --color 000000 --image /usr/share/kicksecure/lock-screen-background.png )
       elif [ -f /usr/share/anon-gw-base-files/gateway ]; then
@@ -172,10 +180,12 @@ case "${XDG_SESSION_TYPE}" in
          swaylock_args=( --color 000000 --image /usr/share/desktop-config-dist/lock-screen-background.png )
       fi
       swaylock_output="$(swaylock "${swaylock_args[@]}" --scaling fit 2>&1)" || swaylock_exit_code="$?"
+      if [ -n "${display_lock_fd:-}" ]; then
+         exec {display_lock_fd}>&-
+      fi
       ## swaylock exits with 2 if the screen is already locked, but also if the
       ## compositor refused to lock.
-      if [ "${swaylock_exit_code}" = '2' ] \
-         && pgrep --exact --uid "$(id --user)" swaylock >/dev/null; then
+      if [ "${swaylock_exit_code}" = '2' ] && [ "${already_locked}" = 'yes' ]; then
          exit 0
       fi
       if [ "${swaylock_exit_code}" != '0' ]; then
