@@ -294,7 +294,7 @@ log_run_silent_if_success() {
   output="$("${@}" 2>&1)" || rc=$?
 
   if [ "${rc}" -ne 0 ]; then
-    printf '%s\n' "${output}" >&2
+    printf '%s\n' "${output}" | stcat >&2 || true
   fi
 
   return "${rc}"
