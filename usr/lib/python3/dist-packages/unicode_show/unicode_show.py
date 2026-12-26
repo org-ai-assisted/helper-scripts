@@ -219,18 +219,23 @@ def main() -> int:
                     print(
                         "[ERROR] Unicode decode error "
                         + f"[{stdisplay(fname, sgr=-1)}]: "
-                        + f"{e}",
+                        + f"{stdisplay(str(e), sgr=-1)}",
                         file=sys.stderr,
                     )
                     had_valid_utf8 = False
                 except Exception as e:
                     print(
                         "[ERROR] File read error "
-                        + f"[{stdisplay(fname, sgr=-1)}]: {e}",
+                        + f"[{stdisplay(fname, sgr=-1)}]: "
+                        + f"{stdisplay(str(e), sgr=-1)}",
                         file=sys.stderr,
                     )
                     return 2
-        elif sys.stdin is not None:
+        elif sys.stdin is None:
+            ## Nothing was scanned, so the input must not count as clean.
+            print("[ERROR] No file given and stdin is closed", file=sys.stderr)
+            return 2
+        else:
             try:
                 sys.stdin.reconfigure(  # type: ignore
                     encoding="utf-8", errors="strict", newline="\n"
@@ -239,12 +244,16 @@ def main() -> int:
                     clean = False
             except UnicodeDecodeError as e:
                 print(
-                    f"[ERROR] Unicode decode error [stdin]: {e}",
+                    "[ERROR] Unicode decode error [stdin]: "
+                    + f"{stdisplay(str(e), sgr=-1)}",
                     file=sys.stderr,
                 )
                 had_valid_utf8 = False
     except Exception as e:
-        print(f"[ERROR] Unexpected error [main]: {e}", file=sys.stderr)
+        print(
+            f"[ERROR] Unexpected error [main]: {stdisplay(str(e), sgr=-1)}",
+            file=sys.stderr,
+        )
         return 2
 
     if not had_valid_utf8:

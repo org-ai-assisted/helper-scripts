@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/bin/bash -e
 
 ## Copyright (C) 2012 - 2025 ENCRYPTED SUPPORT LLC <adrelanos@whonix.org>
 ## See the file COPYING for copying conditions.
@@ -114,6 +114,15 @@ if test -r "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/get_colors.sh; 
   fi
 fi
 
+## Replaces everything except printable ASCII, newline and tab in the variable
+## named by '$1'. Bash only: a maintainer script can fail while the packages
+## providing stcat are being upgraded, and the error log must still be shown.
+pre_bsh_make_printable() {
+  local LC_ALL=C
+  local -n pre_bsh_text_ref="$1"
+  pre_bsh_text_ref="${pre_bsh_text_ref//[^[:print:]$'\n\t']/_}"
+}
+
 source_config_folder() {
   local pre_bsh_settings_folder i etc_config_dir usr_local_etc_config_dir \
     bash_n_output
@@ -148,6 +157,7 @@ source_config_folder() {
       continue
     fi
     if ! bash_n_output="$(bash -n "${i}" 2>&1)"; then
+      pre_bsh_make_printable bash_n_output
       force_output "Invalid config file: '${i}'
    bash_n_output:
    ${bash_n_output}" >&2
@@ -237,6 +247,8 @@ error_handler_pre() {
   if [[ -r "${TEMP_FILE_PRE_BSH-}" ]]; then
     error_message="$(cat -- "${TEMP_FILE_PRE_BSH}" 2>/dev/null || true)"
   fi
+
+  pre_bsh_make_printable error_message
 
   if [ -z "${error_message}" ]; then
     error_message="## Empty."

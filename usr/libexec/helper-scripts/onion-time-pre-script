@@ -36,7 +36,10 @@ if was_executed "${BASH_SOURCE[0]}"; then
 fi
 
 output_cmd() {
+   local LC_ALL=C
    msg="$*"
+   ## Bash only: runs confined under sdwdate, which must not depend on stecho.
+   msg="${msg//[^[:print:]$'\n\t']/_}"
    printf '%s\n' "__ ${msg}"
 }
 
