@@ -9,6 +9,7 @@ set -o pipefail
 set -o errtrace
 shopt -s inherit_errexit
 shopt -s shift_verbose
+export LC_ALL=C
 
 ## output:
 ## stdout: unixtime only
@@ -18,7 +19,6 @@ shopt -s shift_verbose
 ## 0: success
 ## non-zero: error
 
-export LC_TIME="${LC_TIME:-C}"
 export TZ="${TZ:-UTC}"
 
 check_valid() {
@@ -41,11 +41,12 @@ show_minimum_unixtime() {
 if test -f /usr/local/etc/minimum-unixtime.override ; then
    file_contents="$(cat /usr/local/etc/minimum-unixtime.override)"
    if check_valid "${file_contents}" ; then
+      minimum_unixtime="${file_contents}"
       show_minimum_unixtime
       exit 0
    else
       printf '%s\n' "$0: ERROR: File contents of file '/usr/local/etc/minimum-unixtime.override' invalid! file_contents:" >&2
-      printf '%s\n' "${file_contents}" >&2
+      printf '%s\n' "${file_contents}" | stcat >&2
       exit 1
    fi
 fi
@@ -53,11 +54,12 @@ fi
 if test -f /etc/minimum-unixtime.override ; then
    file_contents="$(cat /etc/minimum-unixtime.override)"
    if check_valid "${file_contents}" ; then
+      minimum_unixtime="${file_contents}"
       show_minimum_unixtime
       exit 0
    else
-      printf '%s\n' "$0: ERROR: File contents of file '/usr/local/etc/minimum-unixtime.override' invalid! file_contents:" >&2
-      printf '%s\n' "${file_contents}" >&2
+      printf '%s\n' "$0: ERROR: File contents of file '/etc/minimum-unixtime.override' invalid! file_contents:" >&2
+      printf '%s\n' "${file_contents}" | stcat >&2
       exit 1
    fi
 fi

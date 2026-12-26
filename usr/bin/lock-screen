@@ -9,6 +9,7 @@ set -o errtrace
 set -o pipefail
 shopt -s inherit_errexit
 shopt -s shift_verbose
+export LC_ALL=C
 
 title="Screen Locker"
 active_user_name="$(id -nu)"
@@ -108,6 +109,15 @@ for (( user_idx = 0; user_idx < ${#user_list[@]}; user_idx++ )); do
   fi
 done
 
+if [ "${user_idx}" -ge "${#user_list[@]}" ] || [ "${user_idx}" -ge "${#password_status_list[@]}" ]; then
+  short_msg="Password status of account '${active_user_name}' is unknown!"
+  question=""
+  button="ok"
+  msg="<p>Refusing to lock screen, because the password status of the current account '${active_user_name}' is unknown. It might be impossible to unlock the screen.</p>"
+  lock_failure_warn "${short_msg}" "error" "${title}" "${msg}" "${question}" "${button}"
+  error_exit 1
+fi
+
 if [[ "${password_status_list[user_idx]}" =~ ^Locked ]]; then
   short_msg="Account '${active_user_name}' has a locked password!"
   question=""
@@ -153,26 +163,24 @@ case "${XDG_SESSION_TYPE}" in
    wayland)
       swaylock_exit_code='0'
       if [ -f /usr/share/kicksecure/marker ]; then
-         if ! swaylock_output="$(swaylock --color 000000 --image /usr/share/kicksecure/lock-screen-background.png --scaling fit 2>&1)"; then
-            swaylock_exit_code="$?"
-         fi
+         swaylock_args=( --color 000000 --image /usr/share/kicksecure/lock-screen-background.png )
       elif [ -f /usr/share/anon-gw-base-files/gateway ]; then
-         if ! swaylock_output="$(swaylock --color 77767b --image /usr/share/anon-gw-base-files/lock-screen-background.png --scaling fit 2>&1)"; then
-            swaylock_exit_code="$?"
-         fi
+         swaylock_args=( --color 77767b --image /usr/share/anon-gw-base-files/lock-screen-background.png )
       elif [ -f /usr/share/anon-ws-base-files/workstation ]; then
-         if ! swaylock_output="$(swaylock --color 4098bf --image /usr/share/anon-ws-base-files/lock-screen-background.png --scaling fit 2>&1)"; then
-            swaylock_exit_code="$?"
-         fi
+         swaylock_args=( --color 4098bf --image /usr/share/anon-ws-base-files/lock-screen-background.png )
       else
-         if ! swaylock_output="$(swaylock --color 000000 --image /usr/share/desktop-config-dist/lock-screen-background.png --scaling fit 2>&1)"; then
-            swaylock_exit_code="$?"
-         fi
+         swaylock_args=( --color 000000 --image /usr/share/desktop-config-dist/lock-screen-background.png )
+      fi
+      swaylock_output="$(swaylock "${swaylock_args[@]}" --scaling fit 2>&1)" || swaylock_exit_code="$?"
+      ## swaylock exits with 2 if the screen is already locked.
+      if [ "${swaylock_exit_code}" = '2' ]; then
+         exit 0
       fi
       if [ "${swaylock_exit_code}" != '0' ]; then
          short_msg='swaylock encountered an error!'
          question=""
          button="ok"
+         swaylock_output="$(printf '%s\n' "${swaylock_output}" | sanitize-string --no-block -- nolimit)"
          msg="Error encountered while locking screen!
 
 The screen locker ('swaylock') exited with code '${swaylock_exit_code}'. Non-zero exit codes generally indicate something has gone wrong.
@@ -192,11 +200,12 @@ ${swaylock_output}
       short_msg='Correct screen locker cannot be determined!'
       question=""
       button="ok"
+      session_type_sanitized="$(printf '%s\n' "${XDG_SESSION_TYPE}" | sanitize-string --no-block -- nolimit)"
       msg="Refusing to lock screen, because the correct screen locker cannot be determined.
 
 The XDG_SESSION_TYPE environment variable must be set to 'x11' or 'wayland' to determine the proper screen locker to use.
 
-However, XDG_SESSION_TYPE is currently set to '${XDG_SESSION_TYPE}'.
+However, XDG_SESSION_TYPE is currently set to '${session_type_sanitized}'.
 
 Please report this bug!"
       lock_failure_warn "${short_msg}" "error" "${title}" "<p>${msg}</p>" "${question}" "${button}"

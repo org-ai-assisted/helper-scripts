@@ -944,7 +944,7 @@ set_grub_keymap() {
   done
   (IFS='-'; printf '%s\n' "${name_part_list[*]}" | sponge -- "${grub_kb_layout_dir}/user-layout.name")
 
-  rebuild_grub_config
+  rebuild_grub_config || return 1
 
   log notice "${FUNCNAME[0]}: GRUB keymap configuration success."
 }
@@ -995,7 +995,7 @@ build_all_grub_keymaps() {
     fi
   done
 
-  rebuild_grub_config
+  rebuild_grub_config || return 1
 
   log notice "${FUNCNAME[0]}: Done building keyboard layouts for GRUB."
 }

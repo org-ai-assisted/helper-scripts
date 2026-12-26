@@ -133,7 +133,7 @@ shim_enroll_mok() {
       else
         log error 'Cannot detect MOK enrollment state! Exiting.'
         log error "'mokutil --test-key ${dkms_mok_public_file}' output:"
-        printf '%s\n' "'${mokutil_test_key_output}'"
+        log error "'${mokutil_test_key_output}'"
         dev_mode_function_ignore_error || return 1
       fi
     fi

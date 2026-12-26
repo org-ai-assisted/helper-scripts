@@ -15,6 +15,7 @@ set -o pipefail
 set -o errtrace
 shopt -s inherit_errexit
 shopt -s shift_verbose
+export LC_ALL=C
 
 # shellcheck source=../libexec/helper-scripts/has.bsh
 source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/has.bsh
@@ -41,7 +42,7 @@ git_review_outputs_to_terminal='true'
 display_regular_file() {
   local diff_rc diff_out stcat_rc prompt_rc
 
-  printf '%s\n' "--- diff (stcat-neutralized) for ${3} ---"
+  printf '%s\n' "--- diff (stcat-neutralized) for ${3} ---" | stcat
   diff_rc=0
   diff_out="$(diff --unified --color=always -- "${1}" "${2}")" || diff_rc=$?
   if [ "${diff_rc}" -gt 1 ]; then

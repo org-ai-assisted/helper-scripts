@@ -77,14 +77,14 @@ clean_opt(){
       ;;
     --*=*)
       ## long option '--sleep=1'
-      opt="${opt_orig%=*}"
+      opt="${opt_orig%%=*}"
       opt="${opt#*--}"
       arg="${opt_orig#*=}"
       shift_n=1
       ;;
     -*=*)
       ## short option '-s=1'
-      opt="${opt_orig%=*}"
+      opt="${opt_orig%%=*}"
       opt="${opt#*-}"
       arg="${opt_orig#*=}"
       shift_n=1

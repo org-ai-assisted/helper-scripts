@@ -12,6 +12,8 @@ import requests
 import sys
 import time
 
+from stdisplay.stdisplay import stdisplay
+
 # Finds the first result from an archive find operation, and stores it in
 # self.latest_archive_url.
 class ArchiveFindExtractor(HTMLParser):
@@ -70,7 +72,7 @@ class ArchiveSubmitIdExtractor(HTMLParser):
 def print_noisy(msg):
     if args.quiet:
         return
-    print(msg, file=sys.stderr)
+    print(stdisplay(msg), file=sys.stderr)
 
 # Finds the specified page from the specified archive.today mirror and CAPTCHA
 # cookie. Can use Tor if requested. Returns 0 on success, 1 on transient
@@ -102,7 +104,7 @@ def find_archive(hostname, page_url, captcha_cookie, use_tor):
     if req.status_code == 200:
         parser.feed(req.content.decode())
         if parser.latest_archive_url is not None:
-            print(parser.latest_archive_url)
+            print(stdisplay(parser.latest_archive_url, sgr=-1))
             return 0
         else:
             print_noisy("No archive found.")
@@ -246,7 +248,7 @@ def archive_page(archive_hostname, page_url, captcha_cookie, force, use_tor):
         if len(result_url_parts) >= 3:
             location_hostname = result_url_parts[2]
             if location_hostname.startswith("archive"):
-                print(location_header)
+                print(stdisplay(location_header, sgr=-1))
                 return 0
             else:
                 print_noisy("ERROR: Location header appears invalid.")

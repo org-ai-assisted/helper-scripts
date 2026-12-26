@@ -28,7 +28,8 @@ log_level=info
 
 check_ref_commits_for_unicode() {
   local target_ref base_ref git_log_cmd git_log_output commit_list commit \
-  commit_diff unicode_report unicode_show_exit_code found_malicious_unicode
+  commit_diff unicode_report unicode_show_exit_code found_malicious_unicode \
+  found_binary
 
   target_ref="${1:-}"
   if [ -z "${target_ref}" ]; then
@@ -67,6 +68,7 @@ check_ref_commits_for_unicode() {
   fi
 
   found_malicious_unicode='false'
+  found_binary='false'
   for commit in "${commit_list[@]}"; do
     ## --no-ext-diff prevents use of external diff drivers.
     ##
@@ -84,7 +86,10 @@ check_ref_commits_for_unicode() {
     ## removed lines at all opens some attack surface for bypassing this check.
     ## It is easier and safer for a human to simply realize when problematic
     ## characters are in removed lines.
-    commit_diff="$(git show \
+    ##
+    ## core.quotePath=false shows non-ASCII file names as they are, instead of
+    ## as harmless looking octal escapes.
+    commit_diff="$(git -c core.quotePath=false show \
       --no-ext-diff \
       --unified=0 \
       --no-textconv \
@@ -102,10 +107,20 @@ check_ref_commits_for_unicode() {
     else
       true "INFO: No unicode detected in commit '${commit}'."
     fi
+
+    ## Git omits the content of files it considers binary. A single null byte or
+    ## a '.gitattributes' entry is enough for that.
+    if grep '^Binary files .*differ$' <<< "${commit_diff}" >/dev/null; then
+      log warn "Commit '${commit}' changes binary files, which cannot be checked for unicode."
+      found_binary='true'
+    fi
   done
 
   if [ "${found_malicious_unicode}" = 'true' ]; then
     die 1 'Potentially malicious unicode detected!'
+  fi
+  if [ "${found_binary}" = 'true' ]; then
+    die 1 'Binary file changes cannot be checked for unicode! Review them manually.'
   fi
   log notice 'No unicode detected.'
 }
