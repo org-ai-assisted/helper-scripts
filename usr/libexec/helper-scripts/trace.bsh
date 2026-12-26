@@ -107,7 +107,7 @@ process_backtrace() {
          cmdline="$(tr '\000\n\r' '   ' < "/proc/${cp}/cmdline")" || true
          ## Arguments are outside text. No stecho: this function also reports
          ## that stecho is missing.
-         cmdline="$(printf '%s' "${cmdline}" | LC_ALL=C tr --complement '\040-\176' '_')"
+         cmdline="$(printf '%s' "${cmdline}" | LC_ALL=C tr --complement '\040-\176' '_')" || true
       else
          ps_p_output="$(ps --no-headers -p "${cp}")" || true
          printf '%s\n' "process_backtrace ERROR: /proc/${cp}/cmdline missing | ps: ${ps_p_output}" >&2
