@@ -74,7 +74,10 @@ def get_kernel_param(
 
     if cmdline_path_list != _last_cmdline_path_list:
         _kernel_cmdline_read = False
-        _last_cmdline_path_list = cmdline_path_list
+        ## A copy, so that a caller editing its list causes a new read.
+        _last_cmdline_path_list = (
+            None if cmdline_path_list is None else cmdline_path_list.copy()
+        )
 
     if not _kernel_cmdline_read:
         if not _read_kernel_cmdline(cmdline_path_list):

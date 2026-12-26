@@ -25,25 +25,34 @@
 ## HELPER_SCRIPTS_PATH is provided + exported by the sourcing script.
 # shellcheck disable=SC2154
 
+## An installed tree has the root '/' or ''.
+helper_scripts_env_root="${HELPER_SCRIPTS_PATH%/}"
+helper_scripts_env_path="${helper_scripts_env_root}/usr/bin:${helper_scripts_env_root}/usr/sbin"
+helper_scripts_env_pythonpath="${helper_scripts_env_root}/usr/lib/python3/dist-packages"
+
+## An in-tree root must come first, or an installed helper wins. The installed
+## directories stay where they are, so /usr/local/bin still comes before them.
 PATH="${PATH:-}"
-case ":${PATH}:" in
-  *":${HELPER_SCRIPTS_PATH}/usr/bin:"*)
-    ## already prepended; nothing to do
+case "${helper_scripts_env_root:+in-tree}:${PATH}:" in
+  "in-tree:${helper_scripts_env_path}:"* | ":/usr/bin:"* | ":"*":/usr/bin:"*)
+    true
     ;;
   *)
     ## No ':${PATH}' suffix when PATH is empty -- a trailing colon is an empty
     ## element = cwd on PATH, so a bare name would run from the (untrusted) cwd.
-    PATH="${HELPER_SCRIPTS_PATH}/usr/bin:${HELPER_SCRIPTS_PATH}/usr/sbin${PATH:+:${PATH}}"
+    PATH="${helper_scripts_env_path}${PATH:+:${PATH}}"
     ;;
 esac
 export PATH
 
 case ":${PYTHONPATH:-}:" in
-  *":${HELPER_SCRIPTS_PATH}/usr/lib/python3/dist-packages:"*)
-    ## already prepended; nothing to do
+  ":${helper_scripts_env_pythonpath}:"*)
+    true
     ;;
   *)
-    PYTHONPATH="${HELPER_SCRIPTS_PATH}/usr/lib/python3/dist-packages${PYTHONPATH:+:${PYTHONPATH}}"
+    PYTHONPATH="${helper_scripts_env_pythonpath}${PYTHONPATH:+:${PYTHONPATH}}"
     ;;
 esac
 export PYTHONPATH
+
+unset helper_scripts_env_root helper_scripts_env_path helper_scripts_env_pythonpath

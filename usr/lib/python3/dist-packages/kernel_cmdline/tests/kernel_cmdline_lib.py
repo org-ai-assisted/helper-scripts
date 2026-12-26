@@ -166,6 +166,21 @@ class TestKernelCmdline(unittest.TestCase):
         self.space_cmdline_path.chmod(0o660)
         self.nul_cmdline_path.chmod(0o660)
 
+    def test_edited_path_list_is_read_again(self) -> None:
+        """
+        Tests that a caller can edit and reuse its list of files.
+        """
+
+        self._reset_kernel_param_state()
+        path_list: list[tuple[Path, bool]] = []
+        for value in ("a", "b"):
+            path: Path = Path(self.tmpdir, f"edited-{value}")
+            path.write_text(f"foo={value}", encoding="utf-8")
+            path_list[:] = [(path, False)]
+            self.assertEqual(
+                kernel_cmdline_lib.get_kernel_param("foo", path_list), value
+            )
+
     def test_parse_cmdline(self) -> None:
         """
         Tests that command line arguments are properly located and parsed out.

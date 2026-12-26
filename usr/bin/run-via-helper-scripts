@@ -21,6 +21,10 @@ set -o pipefail
 set -o errtrace
 shopt -s inherit_errexit
 shopt -s shift_verbose
+## The command must run with the locale of the caller.
+if [ -v LC_ALL ]; then
+   caller_lc_all="${LC_ALL}"
+fi
 export LC_ALL=C
 
 if [ "$#" -lt 1 ]; then
@@ -53,5 +57,10 @@ shift
 ## process tree (the call chain is easier to debug); forward the tool's
 ## exit code.
 exit_code=0
+if [ -v caller_lc_all ]; then
+   LC_ALL="${caller_lc_all}"
+else
+   unset LC_ALL
+fi
 "${tool}" "$@" || exit_code="$?"
 exit "${exit_code}"
