@@ -115,12 +115,13 @@ if test -r "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/get_colors.sh; 
 fi
 
 ## Replaces everything except printable ASCII, newline and tab in the variable
-## named by '$1'. Bash only: a maintainer script can fail while the packages
-## providing stcat are being upgraded, and the error log must still be shown.
+## named by '$1'. Uses tr, not stcat: a maintainer script can fail while the
+## packages providing stcat are being upgraded, and the error log must still be
+## shown.
 pre_bsh_make_printable() {
-  local LC_ALL=C
   local -n pre_bsh_text_ref="$1"
-  pre_bsh_text_ref="${pre_bsh_text_ref//[^[:print:]$'\n\t']/_}"
+  pre_bsh_text_ref="$(printf '%s' "${pre_bsh_text_ref}" \
+    | LC_ALL=C tr --complement '\n\t\040-\176' '_')"
 }
 
 source_config_folder() {

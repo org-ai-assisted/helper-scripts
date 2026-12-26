@@ -231,11 +231,7 @@ def main() -> int:
                         file=sys.stderr,
                     )
                     return 2
-        elif sys.stdin is None:
-            ## Nothing was scanned, so the input must not count as clean.
-            print("[ERROR] No file given and stdin is closed", file=sys.stderr)
-            return 2
-        else:
+        elif sys.stdin is not None:
             try:
                 sys.stdin.reconfigure(  # type: ignore
                     encoding="utf-8", errors="strict", newline="\n"

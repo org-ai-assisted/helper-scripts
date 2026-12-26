@@ -15,7 +15,8 @@ shopt -s shift_verbose
 source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/log_run_die.sh
 
 if ! [ "${TERMINAL_WRAPPER_NO_COMMAND_ECHO:-}" = 'true' ]; then
-   stecho "$*"
+   ## NO_COLOR: colours in an argument could hide the rest of the line.
+   printf '%s\n' "$*" | NO_COLOR=1 stcat
 fi
 
 terminal_wrapper_command_exit_code="0"
