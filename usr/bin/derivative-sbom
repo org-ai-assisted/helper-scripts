@@ -63,6 +63,7 @@ derivative_sbom_have_fragments() {
 ## timestamp ${2}.
 derivative_sbom_generate() {
    local out timestamp distro_arch sbom_serial out_target frag_dir merge_tool
+   local temp_file exit_code
    local debsbom_cmd_list
    out="$1"
    timestamp="${2:-}"
@@ -99,11 +100,19 @@ derivative_sbom_generate() {
          --distro-version "${distro_version}"
          --out -
    )
+   ## Keep an existing SBOM if generating the new one fails.
+   temp_file="$(mktemp)"
+   exit_code=0
    if derivative_sbom_have_fragments "${frag_dir}"; then
-      "${debsbom_cmd_list[@]}" | "${merge_tool}" "${frag_dir}" > "${out_target}"
+      "${debsbom_cmd_list[@]}" | "${merge_tool}" "${frag_dir}" > "${temp_file}" || exit_code="$?"
    else
-      "${debsbom_cmd_list[@]}" > "${out_target}"
+      "${debsbom_cmd_list[@]}" > "${temp_file}" || exit_code="$?"
    fi
+   if [ "${exit_code}" = "0" ]; then
+      cat -- "${temp_file}" > "${out_target}" || exit_code="$?"
+   fi
+   safe-rm --force -- "${temp_file}"
+   return "${exit_code}"
 }
 
 main() {

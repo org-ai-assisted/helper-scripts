@@ -330,7 +330,7 @@ persistent_boot_install() {
 persistent_boot_write_grub_cfg() {
    local boot_dir cmdline kernel_file kernel_version \
       sorted_kernel_version_list_str newest_kernel_version target_config_file \
-      temp_config_file entry_param_data bit_list entry_name \
+      temp_config_file config_text entry_param_data bit_list entry_name \
       extra_kernel_params require_confirmation
    local -a kernel_version_list entry_param_list
 
@@ -385,7 +385,9 @@ persistent_boot_write_grub_cfg() {
      'PERSISTENT Mode | SYSMAINT Session!boot-role=sysmaint systemd.unit=sysmaint-boot.target!false'
      'RESET persistent overlay!rd.live.overlay.reset=1!true'
    )
-   if ! {
+   ## Render first and write once: callers use this function as a condition, where
+   ## errexit is off, so a failed write among many would go unnoticed.
+   config_text="$(
       printf '%s\n' '## AUTO-GENERATED, do not edit.'
       printf '%s\n' 'set default=0'
       printf '%s\n' 'set timeout=5'
@@ -435,7 +437,8 @@ persistent_boot_write_grub_cfg() {
          printf '%s\n' "  }"
       done
       printf '%s\n' '}'
-   } > "${temp_config_file}"; then
+   )"
+   if ! printf '%s\n' "${config_text}" > "${temp_config_file}"; then
       safe-rm --force -- "${temp_config_file}" 2>/dev/null || true
       return 1
    fi
