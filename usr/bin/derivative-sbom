@@ -63,7 +63,7 @@ derivative_sbom_have_fragments() {
 ## timestamp ${2}.
 derivative_sbom_generate() {
    local out timestamp distro_arch sbom_serial out_target frag_dir merge_tool
-   local debsbom_cmd_list
+   local debsbom_cmd_list sbom_text
    out="$1"
    timestamp="${2:-}"
    ## Note to AI agents: debsbom will always be present on both built images
@@ -84,12 +84,8 @@ derivative_sbom_generate() {
    ## around this.
    if [ "${out}" = "-" ]; then
       out_target="/dev/stdout"
-   elif [ -e "${out}" ] && [ ! -f "${out}" ]; then
-      ## A device or pipe, which must not be replaced.
-      out_target="${out}"
    else
-      ## Renamed to '${out}' when complete, so that a failure keeps an existing SBOM.
-      out_target="${out}.new"
+      out_target="${out}"
    fi
    frag_dir="${SBOM_FRAGMENTS_DIR:-/usr/share/sbom/fragments.d}"
    merge_tool="${HELPER_SCRIPTS_PATH:-}/usr/libexec/helper-scripts/sbom-fragment-merge"
@@ -103,14 +99,15 @@ derivative_sbom_generate() {
          --distro-version "${distro_version}"
          --out -
    )
+   ## Opened only after success, so that a failed generation keeps an existing SBOM.
+   ## Written in place: '${out}' can be a symlink such as /dev/stdout, or have its own
+   ## permissions.
    if derivative_sbom_have_fragments "${frag_dir}"; then
-      "${debsbom_cmd_list[@]}" | "${merge_tool}" "${frag_dir}" > "${out_target}" || return
+      sbom_text="$("${debsbom_cmd_list[@]}" | "${merge_tool}" "${frag_dir}")" || return
    else
-      "${debsbom_cmd_list[@]}" > "${out_target}" || return
+      sbom_text="$("${debsbom_cmd_list[@]}")" || return
    fi
-   if [ "${out_target}" = "${out}.new" ]; then
-      mv --force --no-target-directory -- "${out_target}" "${out}"
-   fi
+   printf '%s\n' "${sbom_text}" > "${out_target}"
 }
 
 main() {
