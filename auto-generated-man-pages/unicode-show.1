@@ -45,6 +45,8 @@ Output is redirected (non\-interactive terminal)
 .IP "" 0
 .SH "OPTIONS"
 This tool takes no options\. Any arguments are treated as file paths\. If no arguments are given, input is read from standard input\.
+.P
+This includes \fB\-\-\fR: it is \fBnot\fR an end\-of\-options marker, but the name of a file\. A file name that starts with \fB\-\fR needs no special treatment\.
 .SH "EXIT STATUS"
 .IP "\(bu" 4
 \fB0\fR \- No suspicious Unicode characters found

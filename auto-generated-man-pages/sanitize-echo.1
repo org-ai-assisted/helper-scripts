@@ -1,0 +1,35 @@
+.\" generated with Ronn-NG/v0.10.1
+.\" http://github.com/apjanke/ronn-ng/tree/0.10.1
+.TH "SANITIZE\-ECHO" "1" "January 2020" "helper-scripts" "helper-scripts Manual"
+.SH "NAME"
+\fBsanitize\-echo\fR \- Print a string without markup and control characters
+.SH "SYNOPSIS"
+\fBsanitize\-echo [\-\-help] [\-\-max\-length LENGTH] [\-\-] [string\|\.\|\.\|\.]\fR
+.SH "DESCRIPTION"
+\fBsanitize\-echo\fR sanitizes text like \fBsanitize\-string\fR(1) and adds a newline at the end\. Multiple strings are joined with a space\. If no string is given, the text is read from standard input\.
+.SS "Options"
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print the usage information\.
+.TP
+\fB\-\-max\-length LENGTH\fR
+Truncate the text to that many characters\. Omit it or use \fBnolimit\fR to allow arbitrarily long text\.
+.TP
+\fB\-\-\fR
+End of options\. Everything after it is text\. Use it whenever the text is not under your control, since it could start with \fB\-\fR\.
+.P
+Unlike \fBstecho\fR(1), \fBsanitize\-echo\fR does not print a leading \fB\-\-\fR\.
+.SH "RETURN VALUES"
+.IP "\(bu" 4
+\fB0\fR Successfully sanitized and printed the text\.
+.IP "\(bu" 4
+\fB1\fR Usage error\.
+.IP "" 0
+.SH "EXAMPLES"
+\fBsanitize\-echo \-\- "${untrusted_string}"
+.br
+sanitize\-echo \-\-max\-length 100 \-\- "${untrusted_string}"\fR
+.SH "SEE ALSO"
+sanitize\-string(1), strip\-markup(1), stdisplay(1)
+.SH "AUTHOR"
+This man page has been written by Patrick Schleizer (adrelanos@whonix\.org)\.

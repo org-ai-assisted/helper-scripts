@@ -1,0 +1,9 @@
+## Copyright (C) 2026 - 2026 ENCRYPTED SUPPORT LLC <adrelanos@whonix.org>
+## See the file COPYING for copying conditions.
+
+/usr/share/man/man1/stdisplay.1.gz /usr/share/man/man1/stcat.1.gz
+/usr/share/man/man1/stdisplay.1.gz /usr/share/man/man1/stcatn.1.gz
+/usr/share/man/man1/stdisplay.1.gz /usr/share/man/man1/stecho.1.gz
+/usr/share/man/man1/stdisplay.1.gz /usr/share/man/man1/stprint.1.gz
+/usr/share/man/man1/stdisplay.1.gz /usr/share/man/man1/stsponge.1.gz
+/usr/share/man/man1/stdisplay.1.gz /usr/share/man/man1/sttee.1.gz

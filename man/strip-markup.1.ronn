@@ -28,15 +28,12 @@ decoded output can therefore be **more dangerous than the input** -
 harmless literal text such as `&#x202e;` becomes a real control
 character - and is not safe to print to a terminal as-is.
 
-### Double-strip protection
+### Neutralized characters
 
-`strip-markup` performs two consecutive strip passes over the input. If
-the second pass further transforms the text, this indicates that the
-first pass revealed new markup that was hidden inside nested tags (for
-example, `<<b>b>Bold<</b>/b>`). In this case, the tool treats the
-input as malicious and replaces all `<`, `>`, and `&` characters in the
-first-pass result with underscores (`_`), so that the neutered text is
-visible to the user as a warning.
+After the tags are removed, every remaining `<`, `>` and `&` is replaced
+with an underscore (`_`). This also affects harmless text: `1 < 2` becomes
+`1 _ 2`. Markup hidden inside nested tags (for example,
+`<<b>b>Bold<</b>/b>`) stays visible in this neutralized form.
 
 ### Scope
 
