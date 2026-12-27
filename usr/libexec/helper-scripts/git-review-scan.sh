@@ -52,7 +52,7 @@ git_review_unicode_scan() {
     || git_review_unicode_rc="$?"
   if [ "${git_review_unicode_rc}" != 0 ]; then
     log warn "'${label}' suspicious/undecodable Unicode (unicode-show rc='${git_review_unicode_rc}'):"
-    printf '%s\n' "${report}" | stcat >&2 || true
+    printf '%s\n' "${report}" | NO_COLOR=1 stcat >&2 || true
     if [ "${git_review_unicode_rc}" -ge 2 ]; then
       git_review_handle_unicode_show_fatal
     fi
@@ -75,7 +75,7 @@ git_review_scan_path() {
   report="$(printf '%s\n' "${path}" | NO_COLOR=1 unicode-show 2>&1)" || git_review_path_rc="$?"
   if [ "${git_review_path_rc}" != 0 ]; then
     log warn "path '${path_q}' has suspicious/undecodable bytes (unicode-show rc='${git_review_path_rc}'):"
-    printf '%s\n' "${report}" | stcat >&2 || true
+    printf '%s\n' "${report}" | NO_COLOR=1 stcat >&2 || true
   fi
   ## Tab / newline are the ONE gap unicode-show cannot cover: it treats them as
   ## benign content whitespace, yet in a PATH they are anomalous and can forge

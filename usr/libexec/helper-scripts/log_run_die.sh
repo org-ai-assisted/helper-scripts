@@ -294,7 +294,9 @@ log_run_silent_if_success() {
   output="$("${@}" 2>&1)" || rc=$?
 
   if [ "${rc}" -ne 0 ]; then
-    printf '%s\n' "${output}" | stcat >&2 || true
+    ## The output is outside text. Uses tr, not stcat: stcat lets color codes
+    ## through on a color terminal, and an error in it would lose the output.
+    printf '%s\n' "${output}" | LC_ALL=C tr --complement '\011\012\040-\176' '_' >&2 || true
   fi
 
   return "${rc}"
