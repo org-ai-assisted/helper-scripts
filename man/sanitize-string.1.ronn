@@ -26,6 +26,9 @@ The `max_length` argument specifies the maximum number of characters to
 output. Set it to `nolimit` to allow arbitrarily long strings. When a
 limit is set, the output is truncated to that many characters.
 
+Newlines and tabs in the text are kept, so untrusted text can still add lines
+to the output.
+
 ### Options
 
 * `-h`, `--help`:

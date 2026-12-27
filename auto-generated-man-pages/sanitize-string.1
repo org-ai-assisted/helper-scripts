@@ -11,6 +11,8 @@
 If a string is provided as the second positional argument, it is used as the input\. Otherwise, the string is read from standard input\.
 .P
 The \fBmax_length\fR argument specifies the maximum number of characters to output\. Set it to \fBnolimit\fR to allow arbitrarily long strings\. When a limit is set, the output is truncated to that many characters\.
+.P
+Newlines and tabs in the text are kept, so untrusted text can still add lines to the output\.
 .SS "Options"
 .TP
 \fB\-h\fR, \fB\-\-help\fR

@@ -1,5 +1,5 @@
-sanitize-echo(1) -- Print a string without markup and control characters
-========================================================================
+sanitize-echo(1) -- Print a string without markup and escape sequences
+======================================================================
 
 <!--
 # Copyright (C) 2026 - 2026 ENCRYPTED SUPPORT LLC <adrelanos@whonix.org>
@@ -15,6 +15,9 @@ sanitize-echo(1) -- Print a string without markup and control characters
 `sanitize-echo` sanitizes text like `sanitize-string`(1) and adds a newline
 at the end. Multiple strings are joined with a space. If no string is given,
 the text is read from standard input.
+
+Newlines and tabs in the text are kept, so untrusted text can still add lines
+to the output.
 
 ### Options
 

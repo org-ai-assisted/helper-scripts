@@ -2,11 +2,13 @@
 .\" http://github.com/apjanke/ronn-ng/tree/0.10.1
 .TH "SANITIZE\-ECHO" "1" "January 2020" "helper-scripts" "helper-scripts Manual"
 .SH "NAME"
-\fBsanitize\-echo\fR \- Print a string without markup and control characters
+\fBsanitize\-echo\fR \- Print a string without markup and escape sequences
 .SH "SYNOPSIS"
 \fBsanitize\-echo [\-\-help] [\-\-max\-length LENGTH] [\-\-] [string\|\.\|\.\|\.]\fR
 .SH "DESCRIPTION"
 \fBsanitize\-echo\fR sanitizes text like \fBsanitize\-string\fR(1) and adds a newline at the end\. Multiple strings are joined with a space\. If no string is given, the text is read from standard input\.
+.P
+Newlines and tabs in the text are kept, so untrusted text can still add lines to the output\.
 .SS "Options"
 .TP
 \fB\-h\fR, \fB\-\-help\fR
