@@ -48,7 +48,7 @@ git_review_unicode_scan() {
   target="$1"
   label="$2"
   git_review_unicode_rc=0
-  report="$(UNICODE_SHOW_ALLOW_MISSING_FINAL_NEWLINE=1 NO_COLOR=1 unicode-show "${target}" 2>&1)" \
+  report="$(UNICODE_SHOW_ALLOW_MISSING_FINAL_NEWLINE=1 NO_COLOR=1 unicode-show -- "${target}" 2>&1)" \
     || git_review_unicode_rc="$?"
   if [ "${git_review_unicode_rc}" != 0 ]; then
     log warn "'${label}' suspicious/undecodable Unicode (unicode-show rc='${git_review_unicode_rc}'):"

@@ -197,6 +197,11 @@ def main() -> int:
         and sys.stdout.isatty()
     )
 
+    ## End-of-options. The script doesn't support any options but this is good
+    ## for consistency.
+    if len(sys.argv) >= 2 and sys.argv[1] == "--":
+        sys.argv.pop(1)
+
     clean: bool = True
     had_valid_utf8: bool = True
     try:

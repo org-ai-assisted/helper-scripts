@@ -14,6 +14,7 @@ set -o errtrace
 set -o pipefail
 shopt -s inherit_errexit
 shopt -s shift_verbose
+export LC_ALL=C
 
 # shellcheck source=../libexec/helper-scripts/log_run_die.sh
 source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/log_run_die.sh
@@ -214,6 +215,11 @@ main() {
       if [ -d "${target}" ]; then
         internal_error "target '$(string_quote_safe "${target}")' is a directory; use text-safety-scan-find"
         continue
+      fi
+      ## Not every plugin accepts '--'. A file named '--' must not be mistaken
+      ## for it, since the plugin would then scan stdin instead of the file.
+      if [[ "${target}" == -* ]]; then
+        target="./${target}"
       fi
       run_plugins_for_target file "${target}"
     done
