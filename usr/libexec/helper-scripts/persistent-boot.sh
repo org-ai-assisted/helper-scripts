@@ -387,7 +387,7 @@ persistent_boot_write_grub_cfg() {
    )
    ## Render first and write once: callers use this function as a condition, where
    ## errexit is off, so a failed write among many would go unnoticed.
-   config_text="$(
+   if ! config_text="$(
       printf '%s\n' '## AUTO-GENERATED, do not edit.'
       printf '%s\n' 'set default=0'
       printf '%s\n' 'set timeout=5'
@@ -437,8 +437,7 @@ persistent_boot_write_grub_cfg() {
          printf '%s\n' "  }"
       done
       printf '%s\n' '}'
-   )"
-   if ! printf '%s\n' "${config_text}" > "${temp_config_file}"; then
+   )" || ! printf '%s\n' "${config_text}" > "${temp_config_file}"; then
       safe-rm --force -- "${temp_config_file}" 2>/dev/null || true
       return 1
    fi
