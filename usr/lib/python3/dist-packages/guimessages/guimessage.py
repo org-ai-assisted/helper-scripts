@@ -41,9 +41,10 @@ class gui_message(QtWidgets.QMessageBox):
             getattr(QtWidgets.QMessageBox.StandardButton, self.button)
         )
 
-        ## Qt 6.14 flips the QMessageBox default AutoText -> PlainText; YAML
-        ## messages contain HTML, so declare RichText before setText.
-        self.setTextFormat(QtCore.Qt.TextFormat.RichText)
+        ## YAML messages are HTML or plain text. AutoText renders both; RichText
+        ## would drop the text after a bare '<' in a plain one. Set explicitly because
+        ## the QMessageBox default is PlainText as of Qt 6.14.
+        self.setTextFormat(QtCore.Qt.TextFormat.AutoText)
 
         self.setWindowTitle(self._('title'))
         self.setText(self._('message'))
