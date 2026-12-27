@@ -41,7 +41,7 @@ fi
 if [ -d "${flocker_runtime_dir}" ] && [ ! -L "${flocker_runtime_dir}" ] && [ -O "${flocker_runtime_dir}" ]; then
   flocker_temp_folder="${flocker_runtime_dir}/flocker-temp-folder"
 else
-  printf '%s\n' "$0: ERROR: no per-user runtime dir with proper ownership, cannot create a lock directory!" 1>&2
+  printf '%s\n' "$0: ERROR: no per-user runtime dir with proper ownership at '${flocker_runtime_dir}', cannot create a lock directory! Log in first, or create it." 1>&2
   exit 1
 fi
 mkdir --parents -- "${flocker_temp_folder}"
