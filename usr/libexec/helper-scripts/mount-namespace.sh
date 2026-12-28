@@ -65,11 +65,12 @@ mount_namespace_reexec() {
   for variable in SUDO_COMMAND SUDO_USER SUDO_UID SUDO_GID SUDO_HOME; do
     environment_list+=( "--unset=${variable}" )
   done
+  ## printenv, not '-v': a variable that is not exported must stay so.
   for variable in "${restore_list[@]}"; do
-    [ -v "${variable}" ] || environment_list+=( "--unset=${variable}" )
+    printenv -- "${variable}" >/dev/null || environment_list+=( "--unset=${variable}" )
   done
   for variable in "${restore_list[@]}"; do
-    [ ! -v "${variable}" ] || environment_list+=( "${variable}=${!variable}" )
+    ! printenv -- "${variable}" >/dev/null || environment_list+=( "${variable}=${!variable}" )
   done
 
   ## 'exec' turns this process into sudo, which leaves the current mount
@@ -80,14 +81,14 @@ mount_namespace_reexec() {
 
   ## 'exec' in every stage: signals reach the script, no shell in between.
   ## 'nice' changes nothing. Without it, env takes a script path with a '=' for a
-  ## variable.
+  ## variable. Full path, because env looks it up in the PATH of the caller.
   exec sudo --non-interactive --preserve-env -- \
     nsenter --mount="/proc/${holder_pid}/ns/mnt" -- \
     unshare --mount --propagation slave -- \
     "${BASH}" "$(realpath -- "${BASH_SOURCE[0]}")" \
       "${holder_pid}" "${PWD}" "$(id --user)" "$(id --group)" "$(id --groups)" "$(umask)" \
       "${directory_list[@]}" -- \
-      env "${environment_list[@]}" MOUNT_NAMESPACE_REEXEC=1 nice --adjustment=0 -- "$@"
+      env "${environment_list[@]}" MOUNT_NAMESPACE_REEXEC=1 /usr/bin/nice --adjustment=0 -- "$@"
 }
 
 ## Runs as root in the new mount namespace.
