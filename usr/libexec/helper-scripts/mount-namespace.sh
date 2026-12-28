@@ -20,7 +20,8 @@
 ## does not see them.
 ##
 ## Requires the right to run any command with sudo (nsenter). Must be called by
-## a non-root user, before the script has side effects.
+## a non-root user, before the script has side effects. The directories must not
+## be below '/tmp', '/var/tmp' or '/dev/shm': sudo sees other ones there.
 
 ## style-ok: no-strict -- sourced helper.
 
@@ -40,7 +41,7 @@ mount_namespace_ready() {
 }
 
 mount_namespace_reexec() {
-  local directory_list=() environment_list=() variable holder_pid
+  local directory_list=() environment_list=() restore_list variable holder_pid
   while [ "${1}" != '--' ]; do
     directory_list+=( "${1}" )
     shift
@@ -58,14 +59,16 @@ mount_namespace_reexec() {
     exit 1
   fi
 
-  ## What sudo and its PAM modules replace even with '--preserve-env'.
+  ## What sudo, its PAM modules and the setup stage replace even with
+  ## '--preserve-env'.
+  restore_list=( HOME USER LOGNAME PATH TMP TEMP TEMPDIR TMPDIR LC_ALL LD_PRELOAD LD_LIBRARY_PATH PYTHONPATH )
   for variable in SUDO_COMMAND SUDO_USER SUDO_UID SUDO_GID SUDO_HOME; do
     environment_list+=( "--unset=${variable}" )
   done
-  for variable in HOME USER LOGNAME PATH TMP TEMP TEMPDIR TMPDIR LD_PRELOAD; do
+  for variable in "${restore_list[@]}"; do
     [ -v "${variable}" ] || environment_list+=( "--unset=${variable}" )
   done
-  for variable in HOME USER LOGNAME PATH TMP TEMP TEMPDIR TMPDIR LD_PRELOAD; do
+  for variable in "${restore_list[@]}"; do
     [ ! -v "${variable}" ] || environment_list+=( "${variable}=${!variable}" )
   done
 
@@ -76,21 +79,23 @@ mount_namespace_reexec() {
   holder_pid="$!"
 
   ## 'exec' in every stage: signals reach the script, no shell in between.
+  ## 'nice' changes nothing. Without it, env takes a script path with a '=' for a
+  ## variable.
   exec sudo --non-interactive --preserve-env -- \
     nsenter --mount="/proc/${holder_pid}/ns/mnt" -- \
     unshare --mount --propagation slave -- \
     "${BASH}" "$(realpath -- "${BASH_SOURCE[0]}")" \
-      "${holder_pid}" "${PWD}" "$(id --user)" "$(id --group)" "$(id --groups)" \
+      "${holder_pid}" "${PWD}" "$(id --user)" "$(id --group)" "$(id --groups)" "$(umask)" \
       "${directory_list[@]}" -- \
-      env "${environment_list[@]}" MOUNT_NAMESPACE_REEXEC=1 "$@"
+      env "${environment_list[@]}" MOUNT_NAMESPACE_REEXEC=1 nice --adjustment=0 -- "$@"
 }
 
 ## Runs as root in the new mount namespace.
 mount_namespace_setup() {
-  local holder_pid="${1}" working_directory="${2}" user_id="${3}" group_id="${4}" group_list="${5}"
-  shift 5
+  local holder_pid="${1}" working_directory="${2}" user_id="${3}" group_id="${4}" group_list="${5}" file_mask="${6}"
+  shift 6
 
-  kill -- "${holder_pid}"
+  kill -- "${holder_pid}" || true
   while [ "${1}" != '--' ]; do
     mount --rbind -- "${1}" "${1}"
     mount --make-rshared -- "${1}"
@@ -99,6 +104,8 @@ mount_namespace_setup() {
   shift
   ## Again: the old working directory is below the new mount.
   cd -- "${working_directory}"
+  ## pam_umask gave root another one.
+  umask "${file_mask}"
   exec setpriv --reuid="${user_id}" --regid="${group_id}" --groups="${group_list// /,}" -- "$@"
 }
 
