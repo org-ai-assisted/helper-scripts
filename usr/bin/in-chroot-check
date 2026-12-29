@@ -29,5 +29,7 @@ shopt -s inherit_errexit
 shopt -s shift_verbose
 export LC_ALL=C
 
+## An ordinary user would get an error message despite '--quiet'.
+export SYSTEMD_LOG_TARGET=null
 ## style-ok: allow-chroot-detection
 systemd-detect-virt --chroot --quiet
