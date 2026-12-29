@@ -1,0 +1,33 @@
+#!/bin/bash
+
+## Copyright (C) 2026 - 2026 ENCRYPTED SUPPORT LLC <adrelanos@whonix.org>
+## See the file COPYING for copying conditions.
+
+## AI-Assisted
+
+## Exit code:
+## 0: running in a chroot, such as during an image build
+## 1: not running in a chroot, or detection not possible
+##
+## Run as root. An ordinary user cannot read /proc/1/root. The result is then
+## always 1.
+##
+## Not using 'ischroot', because the version in Debian trixie also reports a
+## chroot in a session with its own mount namespace (pam_namespace).
+## "ischroot returns 0 in unshare mode."
+## -- https://salsa.debian.org/debian/debianutils/-/commit/dee0c9afd246f75e6b1bd8f3cea3cd97e8759285
+##
+## systemd-detect-virt compares the root folder with the one of PID 1 instead.
+## "Detect whether invoked in a chroot(2) environment."
+## -- https://web.archive.org/web/20260615144257/https://manpages.debian.org/trixie/systemd/systemd-detect-virt.1.en.html
+
+set -o errexit
+set -o nounset
+set -o errtrace
+set -o pipefail
+shopt -s inherit_errexit
+shopt -s shift_verbose
+export LC_ALL=C
+
+## style-ok: allow-chroot-detection
+systemd-detect-virt --chroot --quiet

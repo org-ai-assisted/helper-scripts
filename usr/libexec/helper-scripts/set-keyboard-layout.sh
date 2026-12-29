@@ -416,7 +416,7 @@ set_labwc_keymap() {
     log notice "${FUNCNAME[0]}: Skipping command 'labwc --reconfigure' due to '--no-reload' option."
   elif [ "${do_live_changes}" = 'false' ]; then
     log notice "${FUNCNAME[0]}: Skipping command 'labwc --reconfigure' due to '--no-live-changes' option."
-  elif systemd-detect-virt --chroot --quiet; then
+  elif in-chroot-check; then
     log notice "${FUNCNAME[0]}: Skipping executing 'labwc --reconfigure' inside chroot, ok."
   elif [ "$(id --user)" = 0 ]; then
     log notice "${FUNCNAME[0]}: Skipping executing 'labwc --reconfigure' because running as root, ok."
@@ -495,7 +495,7 @@ dracut_run() {
     log notice "${FUNCNAME[0]}: Skipping command 'dracut --regenerate-all --force' due to '--no-live-changes' option."
     return 0
   fi
-  if systemd-detect-virt --chroot --quiet; then
+  if in-chroot-check; then
     ## Inside chroot such as during image builds it may be best to leave running dracut to the build tool.
     log notice "${FUNCNAME[0]}: Skipping command 'dracut --regenerate-all --force' inside chroot, ok."
     return 0
@@ -660,7 +660,7 @@ set_console_keymap() {
     return 0
   fi
 
-  if systemd-detect-virt --chroot --quiet; then
+  if in-chroot-check; then
     log notice "${FUNCNAME[0]}: Skipping command 'systemctl --no-block --no-pager restart keyboard-setup.service' inside chroot, ok."
     return 0
   fi
@@ -690,7 +690,7 @@ labwc_kb_reload_root() {
     return 0
   fi
 
-  if systemd-detect-virt --chroot --quiet; then
+  if in-chroot-check; then
     log notice "${FUNCNAME[0]}: Skipping sending SIGHUP to 'labwc' inside chroot, ok."
     return 0
   fi
@@ -867,7 +867,7 @@ rebuild_grub_config() {
     return 0
   fi
 
-  if systemd-detect-virt --chroot --quiet; then
+  if in-chroot-check; then
     ## Inside chroot such as during image builds it may be best to leave running update-grub to the build tool.
     log notice "${FUNCNAME[0]}: Skipping command 'update-grub' inside chroot, ok."
     return 0
@@ -1331,7 +1331,7 @@ parse_cmd() {
 }
 
 ## Debugging.
-# systemd-detect-virt() {
+# in-chroot-check() {
 #   true
 # }
 # dracut() {
@@ -1362,7 +1362,7 @@ main() {
   has stcat
   has sponge
   has timeout
-  has systemd-detect-virt
+  has in-chroot-check
   has jq
   has tr
   has loginctl
