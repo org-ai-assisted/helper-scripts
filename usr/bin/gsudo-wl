@@ -33,11 +33,13 @@ fi
 
 if [ "$(id --user)" != '0' ]; then
   true "INFO: Not running as root. Re-executing using sudo."
-  ## sudo uses this password prompt if there is no terminal, for example if
-  ## started from the menu of a file manager.
+  ## Password prompt if there is no terminal, for example if started from the
+  ## menu of a file manager. '--askpass': sudo ignores it without DISPLAY.
   export SUDO_ASKPASS="${SUDO_ASKPASS:-${HELPER_SCRIPTS_PATH:-}/usr/libexec/helper-scripts/sudo-askpass-gui}"
-  ## Without these, Qt applications have no icons.
-  sudo_options=( "--preserve-env=QT_QPA_PLATFORMTHEME,XDG_CONFIG_DIRS" )
+  sudo_options=()
+  if ! true 2>/dev/null </dev/tty; then
+    sudo_options+=( "--askpass" )
+  fi
   if test -o xtrace; then
     shellopts_with_xtrace
     # shellcheck disable=SC2154
@@ -163,11 +165,17 @@ unset WAYLAND_SOCKET
 ## and applications such as pcmanfm-qt then exit without opening a window. The
 ## session of the user is not an option: root would trust services of the user.
 ## The configuration file prevents that D-Bus starts further services as root.
-env \
+##
+## Without XDG_CONFIG_DIRS and QT_QPA_PLATFORMTHEME, Qt applications have no icons.
+## Both can make root load code, so do not take them from the user. The login shell
+## reads XDG_CONFIG_DIRS from /etc/profile.
+bash --login -c 'exec -- "$@"' bash \
+  env \
   XDG_RUNTIME_DIR="${root_xdg_runtime_dir}" \
   WAYLAND_DISPLAY="${target_wayland_socket_name}" \
   QT_QPA_PLATFORM='wayland' \
   GDK_BACKEND='wayland' \
+  QT_QPA_PLATFORMTHEME='lxqt' \
   dbus-run-session \
   --config-file="${HELPER_SCRIPTS_PATH:-}/usr/share/helper-scripts/gsudo-dbus-session.conf" \
   -- "$@"
