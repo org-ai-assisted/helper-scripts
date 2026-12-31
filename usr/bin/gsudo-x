@@ -123,7 +123,9 @@ teardown() {
 trap teardown EXIT INT TERM
 
 setup
+## Our LC_ALL=C must not change the language of the application.
 env \
+  --unset=LC_ALL \
   XDG_RUNTIME_DIR="${root_xdg_runtime_dir}" \
   QT_QPA_PLATFORM='xcb' \
   GDK_BACKEND='x11' \

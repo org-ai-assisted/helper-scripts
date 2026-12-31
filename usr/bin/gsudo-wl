@@ -154,7 +154,9 @@ trap teardown EXIT INT TERM
 
 setup
 unset WAYLAND_SOCKET
+## Our LC_ALL=C must not change the language of the application.
 env \
+  --unset=LC_ALL \
   XDG_RUNTIME_DIR="${root_xdg_runtime_dir}" \
   WAYLAND_DISPLAY="${target_wayland_socket_name}" \
   QT_QPA_PLATFORM='wayland' \
