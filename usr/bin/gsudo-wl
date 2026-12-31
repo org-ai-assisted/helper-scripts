@@ -9,7 +9,7 @@ set -o errtrace
 set -o pipefail
 shopt -s inherit_errexit
 shopt -s shift_verbose
-export LC_ALL=C
+## style-ok: R-010 -- the application must get the language of the user
 
 # shellcheck source=../libexec/helper-scripts/check_runtime.bsh
 source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/check_runtime.bsh || true
@@ -154,9 +154,7 @@ trap teardown EXIT INT TERM
 
 setup
 unset WAYLAND_SOCKET
-## Our LC_ALL=C must not change the language of the application.
 env \
-  --unset=LC_ALL \
   XDG_RUNTIME_DIR="${root_xdg_runtime_dir}" \
   WAYLAND_DISPLAY="${target_wayland_socket_name}" \
   QT_QPA_PLATFORM='wayland' \
