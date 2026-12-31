@@ -1,0 +1,18 @@
+#!/bin/bash
+
+## Copyright (C) 2026 - 2026 ENCRYPTED SUPPORT LLC <adrelanos@whonix.org>
+## See the file COPYING for copying conditions.
+
+## AI-Assisted
+
+## Prints the XDG_CONFIG_DIRS that /etc/profile sets.
+##
+## For programs that run as root and must not take the variable from the user. Start it
+## with 'env --ignore-environment': /etc/profile adds to a value that is already set.
+
+## style-ok: R-010 -- no strict mode: profile scripts are not written for it
+
+# shellcheck disable=SC1091  # not part of the source tree
+source /etc/profile >/dev/null
+
+printenv XDG_CONFIG_DIRS || true
