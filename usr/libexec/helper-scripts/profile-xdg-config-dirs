@@ -8,7 +8,8 @@
 ## Prints the XDG_CONFIG_DIRS that /etc/profile sets.
 ##
 ## For programs that run as root and must not take the variable from the user. Start it
-## with 'env --ignore-environment': /etc/profile adds to a value that is already set.
+## with 'env --ignore-environment PATH="${PATH}"': /etc/profile adds to a value that is
+## already set, and without PATH bash searches the current directory too.
 
 ## style-ok: R-010 -- no strict mode: profile scripts are not written for it
 

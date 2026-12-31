@@ -137,7 +137,7 @@ setup
 ##
 ## Without XDG_CONFIG_DIRS and QT_QPA_PLATFORMTHEME, Qt applications have no icons.
 ## Both can make root load code, so do not take them from the user.
-xdg_config_dirs="$(env --ignore-environment "${HELPER_SCRIPTS_PATH:-}/usr/libexec/helper-scripts/profile-xdg-config-dirs")"
+xdg_config_dirs="$(env --ignore-environment PATH="${PATH}" "${HELPER_SCRIPTS_PATH:-}/usr/libexec/helper-scripts/profile-xdg-config-dirs")"
 env \
   XDG_RUNTIME_DIR="${root_xdg_runtime_dir}" \
   QT_QPA_PLATFORM='xcb' \
