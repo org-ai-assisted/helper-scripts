@@ -1,0 +1,43 @@
+#!/bin/bash
+
+## Copyright (C) 2023 - 2025 ENCRYPTED SUPPORT LLC <adrelanos@whonix.org>
+## See the file COPYING for copying conditions.
+
+set -o errexit
+set -o nounset
+set -o pipefail
+set -o errtrace
+shopt -s inherit_errexit
+shopt -s shift_verbose
+## style-ok: R-010 -- a password can contain non-ASCII characters
+
+## /usr/lib/openssh/gnome-ssh-askpass is provided by package ssh-askpass-gnome
+## Has a confusing window title "OpenSSH".
+##
+## /usr/bin/ssh-askpass-fullscreen is provided by package ssh-askpass-fullscreen
+## but has a dependency on a X11 library libx11-6.
+##
+## /usr/bin/lxqt-openssh-askpass by package lxqt-openssh-askpass
+## but has a confusing "Enter your SSH passphrase for request:" message.
+##
+## ksshaskpass by package ksshaskpass
+## but comes bundled with KDE Wallet Service.
+##
+## /usr/libexec/seahorse/ssh-askpass by package seahorse
+
+## SUDO_ASKPASS does not pass environment variables.
+
+## Not using ssh-askpass by seahorse due to dependency on seahorse.
+#SEAHORSE_SSH_ASKPASS_TITLE="Authorization required."
+#SEAHORSE_SSH_ASKPASS_MESSAGE="Enter your password."
+#export SEAHORSE_SSH_ASKPASS_TITLE
+#export SEAHORSE_SSH_ASKPASS_MESSAGE
+#/usr/libexec/seahorse/ssh-askpass
+
+## https://askubuntu.com/questions/314395/proper-way-to-let-user-enter-password-for-a-bash-script-using-only-the-gui-with
+
+yad \
+  --title='askpass' \
+  --text='Authentication required. Enter your password:' \
+  --entry \
+  --hide-text

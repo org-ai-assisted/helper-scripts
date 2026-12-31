@@ -38,12 +38,17 @@ fi
 
 if [ "$(id --user)" != '0' ]; then
   true "INFO: Not running as root. Re-executing using sudo."
+  ## sudo uses this password prompt if there is no terminal, for example if
+  ## started from the menu of a file manager.
+  export SUDO_ASKPASS="${SUDO_ASKPASS:-${HELPER_SCRIPTS_PATH:-}/usr/libexec/helper-scripts/sudo-askpass-gui}"
+  ## Without these, Qt applications have no icons.
+  sudo_options=( "--preserve-env=QT_QPA_PLATFORMTHEME,XDG_CONFIG_DIRS" )
   if test -o xtrace; then
     shellopts_with_xtrace
     # shellcheck disable=SC2154
-    sudo -- env SHELLOPTS="${shellopts_with_xtrace_out}" DISPLAY="${DISPLAY-}" "$0" "$@"
+    sudo "${sudo_options[@]}" -- env SHELLOPTS="${shellopts_with_xtrace_out}" DISPLAY="${DISPLAY-}" "$0" "$@"
   else
-    sudo DISPLAY="${DISPLAY-}" -- "$0" "$@"
+    sudo "${sudo_options[@]}" DISPLAY="${DISPLAY-}" -- "$0" "$@"
   fi
   exit "$?"
 fi
@@ -123,8 +128,14 @@ teardown() {
 trap teardown EXIT INT TERM
 
 setup
+## The application gets its own D-Bus session, which ends with it. Root has none,
+## and applications such as pcmanfm-qt then exit without opening a window. The
+## session of the user is not an option: root would trust services of the user.
+## The configuration file prevents that D-Bus starts further services as root.
 env \
   XDG_RUNTIME_DIR="${root_xdg_runtime_dir}" \
   QT_QPA_PLATFORM='xcb' \
   GDK_BACKEND='x11' \
-  "$@"
+  dbus-run-session \
+  --config-file="${HELPER_SCRIPTS_PATH:-}/usr/share/helper-scripts/gsudo-dbus-session.conf" \
+  -- "$@"
