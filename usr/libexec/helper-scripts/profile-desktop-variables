@@ -5,9 +5,10 @@
 
 ## AI-Assisted
 
-## Prints the XDG_CONFIG_DIRS that /etc/profile sets.
+## Prints the desktop variables that /etc/profile sets, as arguments for env, one per line.
+## A variable that it does not set is empty, which programs treat as not set.
 ##
-## For programs that run as root and must not take the variable from the user. Start it
+## For programs that run as root and must not take them from the user. Start it
 ## with 'env --ignore-environment PATH="${PATH}"': /etc/profile adds to a value that is
 ## already set, and without PATH bash searches the current directory too.
 
@@ -16,4 +17,7 @@
 # shellcheck disable=SC1091  # not part of the source tree
 source /etc/profile >/dev/null
 
-printenv XDG_CONFIG_DIRS || true
+printf '%s\n' \
+  "XDG_CONFIG_DIRS=${XDG_CONFIG_DIRS:-}" \
+  "XDG_DATA_DIRS=${XDG_DATA_DIRS:-}" \
+  "BROWSER=${BROWSER:-}"
