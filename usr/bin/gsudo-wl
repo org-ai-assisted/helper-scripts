@@ -169,7 +169,7 @@ unset WAYLAND_SOCKET
 ## Without XDG_CONFIG_DIRS and QT_QPA_PLATFORMTHEME, Qt applications have no icons.
 ## XDG_DATA_DIRS and BROWSER select the applications for files and links.
 ## All can make root run code, so do not take them from the user.
-profile_variables="$(env --ignore-environment PATH="${PATH}" "${HELPER_SCRIPTS_PATH:-}/usr/libexec/helper-scripts/profile-desktop-variables")"
+profile_variables="$(env --ignore-environment HOME='/root' PATH="${PATH}" "${HELPER_SCRIPTS_PATH:-}/usr/libexec/helper-scripts/profile-desktop-variables")"
 readarray -t profile_variables_list <<< "${profile_variables}"
 env \
   XDG_RUNTIME_DIR="${root_xdg_runtime_dir}" \

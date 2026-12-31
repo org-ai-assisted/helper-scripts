@@ -9,8 +9,10 @@
 ## A variable that it does not set is empty, which programs treat as not set.
 ##
 ## For programs that run as root and must not take them from the user. Start it
-## with 'env --ignore-environment PATH="${PATH}"': /etc/profile adds to a value that is
-## already set, and without PATH bash searches the current directory too.
+## with 'env --ignore-environment HOME='/root' PATH="${PATH}"':
+## - /etc/profile adds to a value that is already set.
+## - The profile script of flatpak adds a directory below HOME to XDG_DATA_DIRS.
+## - Without PATH, bash searches the current directory too.
 
 ## style-ok: R-010 -- no strict mode: profile scripts are not written for it
 
