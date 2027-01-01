@@ -82,9 +82,15 @@ fi
 if [ "${FLOCKER-}" != "${0}" ]; then
   true "${BASH_SOURCE[0]}: INFO: FLOCKER set to self: no"
 
-  if ! flock --exclusive --nonblock "${flocker_lockfile}" /usr/bin/true 2>/dev/null; then
-    printf '%s\n' "${0}: another instance is already running; exiting." 1>&2
-    exit 75
+  ## A caller whose work must not be skipped can set LOCK_WAIT to 'true' to run
+  ## after the other instance instead of exiting.
+  flocker_opts=( '--conflict-exit-code' '75' '--close' '--exclusive' )
+  if [ "${LOCK_WAIT-}" != 'true' ]; then
+    flocker_opts+=( '--nonblock' )
+    if ! flock --exclusive --nonblock "${flocker_lockfile}" /usr/bin/true 2>/dev/null; then
+      printf '%s\n' "${0}: another instance is already running; exiting." 1>&2
+      exit 75
+    fi
   fi
 
   if test -o xtrace; then
@@ -92,9 +98,9 @@ if [ "${FLOCKER-}" != "${0}" ]; then
     source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/xtrace.bsh
     shellopts_with_xtrace
     # shellcheck disable=SC2154
-    exec env SHELLOPTS="${shellopts_with_xtrace_out}" FLOCKER="${0}" flock --conflict-exit-code 75 --close --exclusive --nonblock "${flocker_lockfile}" "${0}" "${@}"
+    exec env SHELLOPTS="${shellopts_with_xtrace_out}" FLOCKER="${0}" flock "${flocker_opts[@]}" "${flocker_lockfile}" "${0}" "${@}"
   else
-    exec env FLOCKER="${0}" flock --conflict-exit-code 75 --close --exclusive --nonblock "${flocker_lockfile}" "${0}" "${@}"
+    exec env FLOCKER="${0}" flock "${flocker_opts[@]}" "${flocker_lockfile}" "${0}" "${@}"
   fi
   ## Never reached due to 'exec' above.
 fi
@@ -111,7 +117,7 @@ if [ "${lockfile_wrap}" = "yes" ]; then
     printf '%s\n' "${0}: ERROR: usage: ${0} <lock-key> -- <command> [args...]" 1>&2
     exit 2
   fi
-  unset LOCK_NAME FLOCKER
+  unset LOCK_NAME LOCK_WAIT FLOCKER
   exec -- "${@}"
 fi
 
