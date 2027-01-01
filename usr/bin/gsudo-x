@@ -138,6 +138,9 @@ setup
 ## Without XDG_CONFIG_DIRS and QT_QPA_PLATFORMTHEME, Qt applications have no icons.
 ## XDG_DATA_DIRS and BROWSER select the applications for files and links.
 ## All can make root run code, so do not take them from the user.
+##
+## The application does not get the lock file. Otherwise, a background program that it
+## leaves behind would keep the lock, and block every further start.
 profile_variables="$(env --ignore-environment HOME='/root' PATH="${PATH}" "${HELPER_SCRIPTS_PATH:-}/usr/libexec/helper-scripts/profile-desktop-variables")"
 readarray -t profile_variables_list <<< "${profile_variables}"
 env \
@@ -148,4 +151,4 @@ env \
   "${profile_variables_list[@]}" \
   dbus-run-session \
   --config-file="${HELPER_SCRIPTS_PATH:-}/usr/share/helper-scripts/gsudo-dbus-session.conf" \
-  -- "$@"
+  -- "$@" {x_lock_fd}>&-
