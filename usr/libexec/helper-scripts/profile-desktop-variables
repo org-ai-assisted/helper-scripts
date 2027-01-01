@@ -13,6 +13,10 @@
 ## - /etc/profile adds to a value that is already set.
 ## - The profile script of flatpak adds a directory below HOME to XDG_DATA_DIRS.
 ## - Without PATH, bash searches the current directory too.
+##
+## Out of scope (threat model C in developer-meta-files/agents/security.md: same
+## principal, full rights): a caller that is already root and sets a HOME with own
+## file types, and an /etc/profile that prints line breaks or exits.
 
 ## style-ok: R-010 -- no strict mode: profile scripts are not written for it
 
