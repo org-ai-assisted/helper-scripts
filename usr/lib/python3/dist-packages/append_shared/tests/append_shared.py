@@ -289,6 +289,26 @@ class TestAppendShared(TestCase):
         self.assertEqual(TestAppendShared._get_perms_str(target_file), 0o600)
         os.unlink(target_file)
 
+    def test_append_once_multi_line(self) -> None:
+        """
+        Tests if 'append-once' adds a block with empty lines once, and adds
+        it if only some of its lines exist.
+        """
+
+        target_file: str = self.work_dir + "/append_once_multi_line"
+        target_file_path: Path = Path(target_file)
+        block: str = "\n## BEGIN\n\nsetting 1\n\n## END\n"
+        target_file_path.write_text("line 1\nsetting 1\n", encoding="utf-8")
+        for _ in range(2):
+            self.assertEqual(
+                append_shared("append-once", [target_file, block]), 0
+            )
+            self.assertEqual(
+                target_file_path.read_text(encoding="utf-8"),
+                "line 1\nsetting 1\n" + block,
+            )
+        os.unlink(target_file)
+
     def test_append_repair_newline(self) -> None:
         """
         Tests if 'append' repairs a file with a missing terminating newline
