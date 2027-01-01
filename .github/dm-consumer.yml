@@ -57,8 +57,9 @@ dist-ai-tests:
   ## labwc, kbd (openvt), wlrctl, wtype, xvfb, xauth, x11-xserver-utils (xhost), xdotool,
   ## yad, pcmanfm-qt, lxqt-sudo, dbus-daemon (dbus-run-session), sudo:
   ## helper-scripts-tests-root runs gsudo-wl, gsudo-x and sudo-askpass-gui with real
-  ## display servers in the root lane, and FATALs without them.
-  apt-packages: "python3 python3-pytest python3-hypothesis python3-pyqt6 python3-yaml python3-debian python3-packageurl safe-rm curl ncurses-bin python3-z3 moreutils jq procps systemd bubblewrap locales-all squashfs-tools uuid-runtime labwc kbd wlrctl wtype xvfb xauth x11-xserver-utils xdotool yad pcmanfm-qt lxqt-sudo dbus-daemon sudo"
+  ## display servers in the root lane, and FATALs without them. qt6-wayland, qtwayland5:
+  ## pcmanfm-qt needs the one of its Qt version, which depends on the distribution.
+  apt-packages: "python3 python3-pytest python3-hypothesis python3-pyqt6 python3-yaml python3-debian python3-packageurl safe-rm curl ncurses-bin python3-z3 moreutils jq procps systemd bubblewrap locales-all squashfs-tools uuid-runtime labwc kbd wlrctl wtype xvfb xauth x11-xserver-utils xdotool yad pcmanfm-qt qt6-wayland qtwayland5 lxqt-sudo dbus-daemon sudo"
   ## The atheris coverage-guided variant is OPTIONAL: it exits 77 (skip) unless
   ## atheris is installed, and atheris is not an apt package (the real
   ## coverage-fuzzing runs in the dedicated ClusterFuzzLite lane). Authorize its
