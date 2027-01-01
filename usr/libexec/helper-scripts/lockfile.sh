@@ -122,7 +122,9 @@ if [ "${lockfile_wrap}" = "yes" ]; then
 fi
 
 ## FLOCKER is set and lockfile_wrap is not set to 'yes', therefore we've
-## successfully locked already and can allow the sourcing script to run.
+## successfully locked already and can allow the sourcing script to run. An
+## exported LOCK_WAIT would make the locks of its child processes wait, too.
+unset LOCK_WAIT
 
 true "${BASH_SOURCE[0]}: INFO: FLOCKER set to self: yes"
 
