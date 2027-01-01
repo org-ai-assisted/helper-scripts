@@ -397,6 +397,7 @@ set_labwc_keymap() {
   if ! overwrite "${labwc_config_path}" "${labwc_env_file_string}" >/dev/null ; then
     log error "${FUNCNAME[0]}: Cannot write new 'labwc' environment config '${labwc_config_path}'!"
     if [ -n "${labwc_config_bak_path}" ]; then
+      ## style-ok: lpe-root-write-user-path -- as root, the path is below /etc or the HOME of root, or was given by root.
       if ! mv --no-target-directory -- "${labwc_config_bak_path}" "${labwc_config_path}" ; then
         log error "${FUNCNAME[0]}: Also failed to restore backup 'labwc' environment config from '${labwc_config_bak_path}' to '${labwc_config_path}'!"
       fi
@@ -443,6 +444,7 @@ set_labwc_keymap() {
   ## configuration back (or just delete the new config file if there wasn't an
   ## old config file).
   if [ -n "${labwc_config_bak_path}" ]; then
+    ## style-ok: lpe-root-write-user-path -- as root, the path is below /etc or the HOME of root, or was given by root.
     if ! mv --no-target-directory -- "${labwc_config_bak_path}" "${labwc_config_path}" ; then
       log error "${FUNCNAME[0]}: Cannot move backup 'labwc' environment config '${labwc_config_bak_path}' to original location '${labwc_config_path}'!"
       return 1
