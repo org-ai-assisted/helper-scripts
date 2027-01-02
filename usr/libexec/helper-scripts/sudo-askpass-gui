@@ -40,6 +40,11 @@ shopt -s shift_verbose
 ## always the calling user: sudoers options rootpw, targetpw, runaspw.
 ## Empty with "sudo --prompt=''".
 prompt="${1:-Password: }"
+## yad does not start if the text is invalid in the current locale. Example: an
+## umlaut with LC_ALL=C.
+if ! printf '%s' "${prompt}" | iconv --to-code=UTF-8 >/dev/null 2>&1; then
+  prompt="$(stecho "${prompt}")"
+fi
 ## yad interprets backslash escapes, also with '--no-markup'. Example: DOMAIN\user
 prompt="${prompt//\\/\\\\}"
 
