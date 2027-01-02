@@ -36,8 +36,11 @@ shopt -s shift_verbose
 
 ## https://askubuntu.com/questions/314395/proper-way-to-let-user-enter-password-for-a-bash-script-using-only-the-gui-with
 
+## "$1": prompt of sudo. Names the account whose password is needed. That is not
+## always the calling user: sudoers options rootpw, targetpw, runaspw.
 yad \
   --title='askpass' \
-  --text='Authentication required. Enter your password:' \
+  --no-markup \
+  --text="Authentication required. ${1}" \
   --entry \
   --hide-text
