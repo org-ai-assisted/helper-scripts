@@ -422,7 +422,7 @@ class TestStripMarkup(TestStripMarkupBase):
 
     argv0: str = "strip-markup"
     help_str: str = """\
-strip-markup: Usage: strip-markup [--help] [string]
+strip-markup: Usage: strip-markup [--help] [--] [string]
   If no string is provided as an argument, the string is read from standard \
 input.
 """

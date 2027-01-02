@@ -6,7 +6,7 @@
 .SH "NAME"
 \fBunicode\-show\fR \- detect and annotate non\-ASCII or suspicious Unicode characters in text or files
 .SH "SYNOPSIS"
-\fBunicode\-show\fR [\fIFILE\fR]\|\.\|\.\|\.
+\fBunicode\-show\fR [\fB\-\-\fR] [\fIFILE\fR]\|\.\|\.\|\.
 .SH "DESCRIPTION"
 \fBunicode\-show\fR is a utility that reads text input (from standard input or files) and highlights suspicious Unicode characters, such as those outside the safe ASCII range\. This tool is useful for identifying potentially malicious or misleading Unicode characters in source code, logs, or user input\.
 .SH "For each suspicious character, <strong>unicode\-show</strong> prints:"
@@ -45,6 +45,8 @@ Output is redirected (non\-interactive terminal)
 .IP "" 0
 .SH "OPTIONS"
 This tool takes no options\. Any arguments are treated as file paths\. If no arguments are given, input is read from standard input\.
+.P
+\fB\-\-\fR as the first argument is accepted and ignored\. Any later \fB\-\-\fR is a file name\. Pass \fB\-\-\fR before file names that are not under your control: without it, a file named \fB\-\-\fR is not scanned\.
 .SH "EXIT STATUS"
 .IP "\(bu" 4
 \fB0\fR \- No suspicious Unicode characters found

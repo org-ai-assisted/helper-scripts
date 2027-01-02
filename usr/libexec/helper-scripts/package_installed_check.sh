@@ -12,7 +12,7 @@
 ## NOTE: Must not include bashisms!
 
 ## NOTE: Fully installed packages only!
-##       'dpkg-query' output 'install ok installed' only.
+## 'dpkg-query' output 'install ok installed' or 'hold ok installed' only.
 
 ## NOTE: code duplication: Function pkg_installed is duplicated elsewhere in derivative-maker source code.
 
@@ -32,8 +32,8 @@ pkg_installed() {
    error_flag=$(printf '%s' "${dpkg_query_output}" | awk '{print $2}')
    status=$(printf '%s' "${dpkg_query_output}" | awk '{print $3}')
 
-   if ! [ "${want}" = 'install' ]; then
-      true "$0: INFO: package '${package_name}' want '${want}' is not 'install'."
+   if [ "${want}" != 'install' ] && [ "${want}" != 'hold' ]; then
+      true "$0: INFO: package '${package_name}' want '${want}' is neither 'install' nor 'hold'."
       return 1
    fi
    if ! [ "${error_flag}" = 'ok' ]; then

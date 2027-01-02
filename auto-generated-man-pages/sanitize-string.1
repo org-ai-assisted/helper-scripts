@@ -4,13 +4,31 @@
 .SH "NAME"
 \fBsanitize\-string\fR \- Strip markup and control characters from a string
 .SH "SYNOPSIS"
-\fBsanitize\-string [\-\-help] [\-\-] max_length [string]\fR
+\fBsanitize\-string [\-\-help] [\-\-no\-block] [\-\-no\-usage] [\-\-newline] [\-\-] max_length [string]\fR
 .SH "DESCRIPTION"
 \fBsanitize\-string\fR combines the functionality of \fBstrip\-markup\fR(1) and \fBstdisplay\fR(1) to fully sanitize an untrusted string by removing both HTML markup tags and dangerous terminal control characters (such as ANSI escape sequences)\. The result can be safely displayed in a terminal or used as the contents of HTML tags (but is not safe to place in HTML attributes)\.
 .P
 If a string is provided as the second positional argument, it is used as the input\. Otherwise, the string is read from standard input\.
 .P
 The \fBmax_length\fR argument specifies the maximum number of characters to output\. Set it to \fBnolimit\fR to allow arbitrarily long strings\. When a limit is set, the output is truncated to that many characters\.
+.P
+Newlines and tabs in the text are kept, so untrusted text can still add lines to the output\.
+.SS "Options"
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print the usage information\.
+.TP
+\fB\-\-no\-block\fR
+Sanitize standard input line by line instead of reading all of it first\. Cannot be combined with a string argument\. Markup that spans lines may appear neutralized in the output instead of being removed\.
+.TP
+\fB\-\-no\-usage\fR
+Do not print the usage information after an argument error\.
+.TP
+\fB\-\-newline\fR
+Append a newline to the output\.
+.TP
+\fB\-\-\fR
+End of options\. Everything after it is \fBmax_length\fR and the string\.
 .SS "Sanitization order"
 Sanitization is performed in three steps:
 .IP "1." 4
@@ -49,6 +67,6 @@ Use \fB\-\-\fR to separate options from positional arguments:
 .P
 \fBsanitize\-string \-\- nolimit '\-\-help'\fR
 .SH "SEE ALSO"
-strip\-markup(1), stdisplay(1)
+sanitize\-echo(1), strip\-markup(1), stdisplay(1)
 .SH "AUTHOR"
 This man page has been written by Patrick Schleizer (adrelanos@whonix\.org)\.

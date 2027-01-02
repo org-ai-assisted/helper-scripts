@@ -9,8 +9,9 @@
 ## metadata, outputs a deb822 sources stanza that will tell apt to use that
 ## repository.
 local_apt_repo_sources_stanza() {
+  local LC_ALL=C
   local uri suite repo_path arch dist_path component_path component_str \
-    component_list_str
+    component_list_str component_index_dir
 
   uri="${1:-}"
   suite="${2:-}"
@@ -29,9 +30,17 @@ local_apt_repo_sources_stanza() {
   component_list_str=""
   for component_path in "${dist_path}"/*/; do
     [ -d "${component_path}" ] || continue
-    if [ -s "${component_path}binary-${arch}/Packages" ]; then
+    component_index_dir="${component_path}binary-${arch}"
+    if [ -s "${component_index_dir}/Packages" ] \
+      || [ -s "${component_index_dir}/Packages.gz" ] \
+      || [ -s "${component_index_dir}/Packages.xz" ]; then
       component_str="${component_path%/}"
       component_str="${component_str##*/}"
+      case ${component_str} in
+        '' | *[!A-Za-z0-9._+-]*)
+          continue
+          ;;
+      esac
       component_list_str="${component_list_str}${component_list_str:+ }${component_str}"
     fi
   done

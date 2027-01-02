@@ -10,7 +10,13 @@
 # pylint: disable=line-too-long
 "exec" "bash" "-c" "printf '%s\n' '$0: ERROR: Do not execute this script with bash!' >&2; exit 1"
 
+import signal
+
 from stdisplay.stcat import main
 
 if __name__ == "__main__":
+    ## Stop silently, like cat, on Ctrl-C and when the reader closes the pipe.
+    if signal.getsignal(signal.SIGINT) != signal.SIG_IGN:
+        signal.signal(signal.SIGINT, signal.SIG_DFL)
+    signal.signal(signal.SIGPIPE, signal.SIG_DFL)
     main()

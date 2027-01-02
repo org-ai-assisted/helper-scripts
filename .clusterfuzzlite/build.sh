@@ -34,6 +34,12 @@ export LC_ALL=C
 
 cd -- "${SRC}/helper-scripts"
 
+## Put the pinned portable CPython 3.13.5 the Dockerfile installed (via dist-ai's
+## shared installer, with pyinstaller + atheris) FIRST on PATH, so pyinstaller
+## runs under 3.13.5 and the onefile bundles it -- the SAME interpreter users run
+## (Debian Trixie). helper-scripts needs no extra pip deps.
+export PATH="/opt/python/bin:${PATH}"
+
 ## Make our Python packages importable inside the harnesses.
 export PYTHONPATH="${SRC}/helper-scripts/usr/lib/python3/dist-packages${PYTHONPATH+:${PYTHONPATH}}"
 
@@ -58,5 +64,5 @@ for harness in "${harnesses[@]}"; do
   name="$(basename -- "${harness}" .py)"
   compile_python_fuzzer "${harness}"
   cflite_smoke_run_fuzzers "${name}"
-  printf 'compiled %s\n' "${name}"
+  printf '%s\n' "compiled ${name}"
 done

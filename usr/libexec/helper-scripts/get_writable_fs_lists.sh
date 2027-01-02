@@ -48,10 +48,10 @@ while read -r line; do
     if [ "$(printf '%s' "${src_device}" | sed 's/[^\/]//g' | wc -c)" = 2 ]; then
       src_device="${src_device##*/}"
       if [[ "${src_device}" =~ ^(sd|vd|hd|xvd) ]] \
-        && [[ "${src_device}" =~ (.*)([0-9]+) ]]; then
+        && [[ "${src_device}" =~ ^(.*[^0-9])[0-9]+$ ]]; then
         ## cut off any numbers from the end, we don't want them
         src_device="${BASH_REMATCH[1]}"
-      elif [[ "${src_device}" =~ (.*[0-9]+)(.+) ]]; then
+      elif [[ "${src_device}" =~ ^(.*[0-9])p[0-9]+$ ]]; then
         ## Assume we're dealing with a device type where the disk ID is like
         ## nbd0 and the partition ID is like nbd0p1 (this is the case for NBD
         ## devices, NVME drives, SD cards, some loop devices, etc.). In this
@@ -59,7 +59,7 @@ while read -r line; do
         src_device="${BASH_REMATCH[1]}"
       fi
     fi
-  elif [[ "${fs_type}" =~ ^(nfs|vboxsf|virtiofs|9pfs) ]]; then
+  elif [[ "${fs_type}" =~ ^(nfs|vboxsf|virtiofs|9p) ]]; then
     is_network_drive='true'
   fi
 

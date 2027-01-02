@@ -19,7 +19,7 @@ def print_usage() -> None:
     """
 
     print(
-        "strip-markup: Usage: strip-markup [--help] [string]\n"
+        "strip-markup: Usage: strip-markup [--help] [--] [string]\n"
         + "  If no string is provided as an argument, the string is read from "
         + "standard input.",
         file=sys.stderr,

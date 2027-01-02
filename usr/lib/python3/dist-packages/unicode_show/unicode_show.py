@@ -197,6 +197,11 @@ def main() -> int:
         and sys.stdout.isatty()
     )
 
+    ## End-of-options. The script doesn't support any options but this is good
+    ## for consistency.
+    if len(sys.argv) >= 2 and sys.argv[1] == "--":
+        sys.argv.pop(1)
+
     clean: bool = True
     had_valid_utf8: bool = True
     try:
@@ -219,14 +224,15 @@ def main() -> int:
                     print(
                         "[ERROR] Unicode decode error "
                         + f"[{stdisplay(fname, sgr=-1)}]: "
-                        + f"{e}",
+                        + f"{stdisplay(str(e), sgr=-1)}",
                         file=sys.stderr,
                     )
                     had_valid_utf8 = False
                 except Exception as e:
                     print(
                         "[ERROR] File read error "
-                        + f"[{stdisplay(fname, sgr=-1)}]: {e}",
+                        + f"[{stdisplay(fname, sgr=-1)}]: "
+                        + f"{stdisplay(str(e), sgr=-1)}",
                         file=sys.stderr,
                     )
                     return 2
@@ -239,12 +245,16 @@ def main() -> int:
                     clean = False
             except UnicodeDecodeError as e:
                 print(
-                    f"[ERROR] Unicode decode error [stdin]: {e}",
+                    "[ERROR] Unicode decode error [stdin]: "
+                    + f"{stdisplay(str(e), sgr=-1)}",
                     file=sys.stderr,
                 )
                 had_valid_utf8 = False
     except Exception as e:
-        print(f"[ERROR] Unexpected error [main]: {e}", file=sys.stderr)
+        print(
+            f"[ERROR] Unexpected error [main]: {stdisplay(str(e), sgr=-1)}",
+            file=sys.stderr,
+        )
         return 2
 
     if not had_valid_utf8:

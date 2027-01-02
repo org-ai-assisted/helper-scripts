@@ -9,12 +9,12 @@ stdisplay(1) -- Sanitize text to be safely printed to the terminal
 
 ## SYNOPSIS
 
-`stprint [TEXT...]`<br>
+`stprint [--] [TEXT...]`<br>
 `stecho [TEXT...]`<br>
-`stcat [FILE...]`<br>
-`stcatn [FILE...]`<br>
-`sttee [FILE...]`<br>
-`stsponge [FILE]`<br>
+`stcat [--] [FILE...]`<br>
+`stcatn [--] [FILE...]`<br>
+`sttee [--] [FILE...]`<br>
+`stsponge [--] [FILE...]`<br>
 
 ## DESCRIPTION
 
@@ -36,8 +36,7 @@ and how large its set should be:
     which returns how many colors the terminal supports.
 
 Tools based on this library have no option parameters. Everything is
-treated either as text or file, depending on the tool used. Therefore,
-`--` is interpreted as text and not as the end of options.
+treated either as text or file, depending on the tool used.
 
 Each tool behaves as if their shell utility counterpart was used without
 any options:
@@ -47,9 +46,20 @@ any options:
 | stprint           | printf                    |
 | stecho            | echo                      |
 | stcat             | cat                       |
-| stcatn            | stcat plust end with \n   |
+| stcatn            | stcat plus end with \n    |
 | sttee             | tee                       |
 | stsponge          | sponge                    |
+
+### End-of-options ('--')
+
+`stprint`, `stcat`, `stcatn`, `sttee` and `stsponge` accept `--` as the
+first argument and ignore it. Any later `--` is text or a file name. To
+use a first argument that is itself `--`, write it twice: `stcat -- --`.
+
+`stecho` does not support `--` and prints it, like `echo`.
+
+`stcat` and `stcatn` read standard input for the file name `-`, also after
+`--`. Use `./-` for a file of that name.
 
 ## RETURN VALUES
 
@@ -77,10 +87,10 @@ Copy standard input to standard output:
 
 <code>
 printf '%s' "${untrusted_string}" | stcat<br>
-stcat < /untrusted/file<br>
+stcat &lt; /untrusted/file<br>
 .<br>
 untrusted-cmd 2>&1 | stcat<br>
-# Or with Bash/Zsh syntax:<br>
+&#35; Or with Bash/Zsh syntax:<br>
 stcat &lt; &lt;(untrusted-cmd 2>&1)
 </code>
 
@@ -114,20 +124,21 @@ The tool `stcatn` differs by:
 The tools `sttee` and `stsponge` have the same usage but differ when
 writing. While `sttee` always writes to standard output as soon as
 it is read, `stsponge` only writes to standard output if no file is
-provided, and the write is atomic.
+provided, and reads all input before writing. The file is overwritten in
+place, so an interrupted write can leave it incomplete.
 
 Copy standard input to standard output and optionally to a file:
 
 <code>
 printf '%s' "${untrusted_string}" | sttee<br>
 printf '%s' "${untrusted_string}" | sttee /trusted/file<br>
-sttee /trusted/file < /untrusted/file</br>
+sttee /trusted/file &lt; /untrusted/file<br>
 </code>
 
 Only `stsponge` can sanitize a file in-place:
 
 <code>
-stsponge /untrusted/file < /untrusted/file
+stsponge /untrusted/file &lt; /untrusted/file
 </code>
 
 ## EXAMPLE: STPRINT/STECHO
@@ -155,10 +166,11 @@ stprint "${untrusted_string} ${another_untrusted_string}"<br>
 stprint "${untrusted_string}" " ${another_untrusted_string}"
 </code>
 
-Print with heredoc to avoid quoting problems:
+Print with heredoc to avoid quoting problems. `stprint` and `stecho` do
+not read standard input, so use `stcat`:
 
 <code>
-stprint &lt;&lt;EOF<br>
+stcat &lt;&lt;EOF<br>
 ${untrusted_string}<br>
 EOF
 </code>
@@ -169,10 +181,10 @@ Print a variable as-is:
 
 <code>
 var="$(stprint "${untrusted_string}")"<br>
-## Or Bash/Zsh syntax:<br>
+&#35;&#35; Or Bash/Zsh syntax:<br>
 printf -v var '%s' "$(stprint "${red}Hey${nocolor}: ${untrusted_string}")"<br>
 .<br>
-## Raw print:<br>
+&#35;&#35; Raw print:<br>
 printf '%s' "${var}"
 </code>
 
@@ -181,11 +193,11 @@ Interpret wanted escapes before passing them:
 <code>
 red="$(printf '%b' "\033[31m")"<br>
 nocolor="$(printf '%b' "\033[m")"<br>
-## Or Bash/Zsh syntax:<br>
-red=$"\033[31m"<br>
-nocolor=$"\033[m"<br>
+&#35;&#35; Or Bash/Zsh syntax:<br>
+red=$'\033[31m'<br>
+nocolor=$'\033[m'<br>
 .<br>
-## Raw assignment:<br>
+&#35;&#35; Raw assignment:<br>
 var="$(stprint "${red}Hey${nocolor}: ${untrusted_string}")"
 </code>
 
@@ -200,7 +212,7 @@ when printing to the terminal later):
 
 <code>
 var="$(stprint "${untrusted_string}")" # OK<br>
-# Or with Bash/Zsh syntax:<br>
+&#35; Or with Bash/Zsh syntax:<br>
 printf -v var "$(stprint "${untrusted_string}")" # DANGER (format is '%b')<br>
 printf -v var '%b' "$(stprint "${untrusted_string}")" # DANGER
 </code>
@@ -216,6 +228,10 @@ echo -e "${var}" # DANGER<br>
 echo "${var}" # DANGER (may default to use '-e')<br>
 echo -E "${var}" # DANGER (var may have '-e' prefix)
 </code>
+
+## SEE ALSO
+
+sanitize-string(1), sanitize-echo(1), strip-markup(1), unicode-show(1)
 
 ## AUTHOR
 

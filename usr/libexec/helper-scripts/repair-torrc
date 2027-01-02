@@ -59,6 +59,19 @@ fi
 # shellcheck source=./strings.bsh
 source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/strings.bsh
 
+repair_torrc_create_authdir() {
+  local authdir
+  authdir="$1"
+  mkdir --parents -- "${authdir%/*}"
+  if [ -L "${authdir}" ] || { [ -e "${authdir}" ] && [ ! -d "${authdir}" ]; }; then
+    printf '%s\n' "$0: ERROR: refusing '${authdir}': not a plain directory (possible symlink attack)!" >&2
+    exit 1
+  fi
+  if [ ! -d "${authdir}" ]; then
+    mkdir --mode=0700 -- "${authdir}"
+  fi
+}
+
 main() {
   set -x
   set -o errexit
@@ -107,12 +120,9 @@ main() {
   default_if_empty tor_dir "/var/lib/tor"
   default_if_empty client_onion_auth_dir "${tor_dir}/authdir"
 
-  if ! test -d "${client_onion_auth_dir}"; then
-    mkdir --parents -- "${client_onion_auth_dir%/*}"
-    install -d -m 0700 -- "${client_onion_auth_dir}"
-  fi
+  repair_torrc_create_authdir "${client_onion_auth_dir}"
 
-  chown -- "${tor_user}:${tor_group}" "${client_onion_auth_dir}"
+  chown --no-dereference -- "${tor_user}:${tor_group}" "${client_onion_auth_dir}"
 
   if test -f /usr/share/anon-gw-base-files/gateway ; then
     true "INFO: Whonix detected, ok."

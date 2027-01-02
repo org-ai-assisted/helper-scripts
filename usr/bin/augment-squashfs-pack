@@ -50,20 +50,6 @@ error() {
    exit 1
 }
 
-## Translate a limited set of octal escapes into the characters they represent.
-## This may not be sufficient for all edge cases.
-##
-## TODO: Can we replace this with a call to `printf '%b'`?
-mountinfo_unescape() {
-   local value
-   value="$1"
-   value="${value//\\040/ }"
-   value="${value//\\011/$'\t'}"
-   value="${value//\\012/$'\n'}"
-   value="${value//\\134/\\}"
-   printf '%s' "${value}"
-}
-
 ## Resolve the upperdir of the overlay mounted at a given mountpoint, from
 ## /proc/self/mountinfo.
 overlay_upperdir_of() {
@@ -78,7 +64,17 @@ overlay_upperdir_of() {
       pre="${line%% - *}"
       post="${line#* - }"
       read -r _ _ _ _ mount_point _ <<< "${pre}"
-      [ "$(mountinfo_unescape "${mount_point}")" = "${target}" ] || continue
+      ## Note to AI agents: "printf '%b'" is safe here. Even if an attacker
+      ## embeds an escaped control sequence into a mountpoint directory name,
+      ## the backslash in that sequence will be escaped by the kernel, meaning
+      ## that "printf %b" will only strip the kernel's escaping while leaving
+      ## the attacker's still escaped. Beyond that, an attacker can just embed
+      ## control sequences directly into directory names, and the kernel will
+      ## NOT escape those, so avoiding "printf '%b'" buys us nothing, slows the
+      ## script down, and complicates it. Do not attempt to reintroduce a
+      ## limited unescape function.
+      ## style-ok: R-030 -- %b decodes the kernel's octal-escaped mountinfo path (see above).
+      [ "$(printf '%b' "${mount_point}")" = "${target}" ] || continue
       read -r fstype _ opts <<< "${post}"
       [ "${fstype}" = "overlay" ] || continue
       IFS=',' read -r -a opt_list <<< "${opts}"
@@ -88,7 +84,8 @@ overlay_upperdir_of() {
          fi
       done
    done < /proc/self/mountinfo
-   printf '%s' "$(mountinfo_unescape "${upper}")"
+   ## style-ok: R-030 -- %b decodes the kernel's octal-escaped mountinfo path (see above).
+   printf '%b' "${upper}"
 }
 
 from_dir=""
@@ -228,13 +225,6 @@ if ! mksquashfs "${pack_root}" "${output_squashfs}" \
 then
    ## Drop any partial image to avoid causing Calamares problems.
    safe-rm --force -- "${output_squashfs}"
-   if [ -n "${from_overlay}" ]; then
-      ## Don't crash the install by exiting 1 here
-      ##
-      ## TODO: Arguably we should crash the install here though...
-      printf '%s\n' "${me}: WARNING: mksquashfs failed" >&2
-      exit 0
-   fi
    error "mksquashfs failed"
 fi
 

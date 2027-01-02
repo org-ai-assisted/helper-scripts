@@ -6,8 +6,6 @@
 ## style-ok: no-strict -- sourced library; a top-level strict-mode block
 ## would leak 'set -o errexit'/'nounset' into the sourcing shell.
 
-## TODO: how to handle installer specific code?
-
 source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/has.bsh
 source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/log_run_die.sh
 source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/ip_syntax.sh
@@ -160,9 +158,9 @@ get_os(){
     if test "${oracle_repo:-}" = "1"; then
       log error "You are attempting to use '--oracle-repo' on Debian 'testing' or 'unstable'. This is impossible."
       if test "${ci:-}" = "1"; then
-        die 0 "${underline}Distribution Test Result:${nounderline} Oracle doesn't provide a Debian 'testing' or 'unstable' repository. Skipped on CI to avoid breaking the CI 'testing' or 'unstable'."
+        die 0 "Distribution Test Result: Oracle doesn't provide a Debian 'testing' or 'unstable' repository. Skipped on CI to avoid breaking the CI 'testing' or 'unstable'."
       else
-        die 101 "${underline}Distribution Test Result:${nounderline} Oracle doesn't provide a Debian 'testing' or 'unstable' repository."
+        die 101 "Distribution Test Result: Oracle doesn't provide a Debian 'testing' or 'unstable' repository."
       fi
     fi
     log info "Not attempting to use '--oracle-repo' on Debian 'testing' or 'unstable', good."
@@ -181,7 +179,7 @@ get_os(){
     else
       log notice "'${os_release_file}' file not found."
     fi
-    die 101 "${underline}Distribution Check:${nounderline} Failed to find distribution version."
+    die 101 "Distribution Check: Failed to find distribution version."
     ## it will fail later on get_host_pkgs if the system is not supported.
     ## but distro version needs to be checked here because it can occur
     ## frequently when the release of the distribution is still unstable.
@@ -190,7 +188,7 @@ get_os(){
 
   distro_version_without_dot="$(printf '%s' "${distro_version}" | tr -d ".")"
   is_integer "${distro_version_without_dot}" ||
-     die 101 "${underline}Distribution Check:${nounderline} Distribution version without dot is still not a number: '${distro_version_without_dot}'"
+     die 101 "Distribution Check: Distribution version without dot is still not a number: '${distro_version_without_dot}'"
 }
 
 
@@ -216,7 +214,7 @@ get_distro() {
           ubuntu_derivative_detected=1
           debian_derivative_detected=1
           if [ "${distro_version_without_dot}" -lt 2204 ]; then
-            die 101 "${underline}Distribution Check:${nounderline} Minimal '${distro}' required version is '22.04', yours is '${distro_version}'."
+            die 101 "Distribution Check: Minimal '${distro}' required version is '22.04', yours is '${distro_version}'."
           fi
           ;;
         [Ff]"edora"*|"centos"*|"CentOS"*|"rhel"*|"red hat"|"redhat"*|"Redhat"*|"Red hat")
@@ -255,5 +253,5 @@ get_distro() {
     return 0
   fi
 
-  die 0 "${underline}Distribution Test Result:${nounderline} Fedora on CI does not run the Tor systemd service. Skipped on CI to avoid breaking the CI testing."
+  die 0 "Distribution Test Result: Fedora on CI does not run the Tor systemd service. Skipped on CI to avoid breaking the CI testing."
 }

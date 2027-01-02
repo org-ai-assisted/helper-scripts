@@ -48,11 +48,11 @@ git_review_unicode_scan() {
   target="$1"
   label="$2"
   git_review_unicode_rc=0
-  report="$(UNICODE_SHOW_ALLOW_MISSING_FINAL_NEWLINE=1 NO_COLOR=1 unicode-show "${target}" 2>&1)" \
+  report="$(UNICODE_SHOW_ALLOW_MISSING_FINAL_NEWLINE=1 NO_COLOR=1 unicode-show -- "${target}" 2>&1)" \
     || git_review_unicode_rc="$?"
   if [ "${git_review_unicode_rc}" != 0 ]; then
     log warn "'${label}' suspicious/undecodable Unicode (unicode-show rc='${git_review_unicode_rc}'):"
-    printf '%s\n' "${report}" | stcat >&2 || true
+    printf '%s\n' "${report}" | NO_COLOR=1 stcat >&2 || true
     if [ "${git_review_unicode_rc}" -ge 2 ]; then
       git_review_handle_unicode_show_fatal
     fi
@@ -75,7 +75,7 @@ git_review_scan_path() {
   report="$(printf '%s\n' "${path}" | NO_COLOR=1 unicode-show 2>&1)" || git_review_path_rc="$?"
   if [ "${git_review_path_rc}" != 0 ]; then
     log warn "path '${path_q}' has suspicious/undecodable bytes (unicode-show rc='${git_review_path_rc}'):"
-    printf '%s\n' "${report}" | stcat >&2 || true
+    printf '%s\n' "${report}" | NO_COLOR=1 stcat >&2 || true
   fi
   ## Tab / newline are the ONE gap unicode-show cannot cover: it treats them as
   ## benign content whitespace, yet in a PATH they are anomalous and can forge
@@ -231,10 +231,12 @@ git_review_scan_content() {
   git_review_unicode_scan "${target}" "${label}"
 
   ## Over-long lines can truncate/hang a viewer (a place to bury a change).
-  ## Do not silence errors from wc, if it fails something is very wrong.
-  longest="$(wc --max-line-length < "${target}")"
+  ## Do not silence errors from awk, if it fails something is very wrong.
+  ## Bytes, because 'wc --max-line-length' skips zero-width characters. A tab
+  ## counts as the 8 columns it can take up.
+  longest="$(LC_ALL=C awk '{ gsub(/\t/, "        ") } length($0) > longest { longest = length($0) } END { print longest + 0 }' < "${target}")"
   if [ "${longest}" -gt 5000 ]; then
-    log warn "'${label}' has a '${longest}'-char line; a viewer may truncate/hang."
+    log warn "'${label}' has a '${longest}'-char line (counted in bytes); a viewer may truncate/hang."
   fi
 
   ## A binary blob would render as noise in a text/GUI viewer. '--text' is

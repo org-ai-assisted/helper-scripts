@@ -7,7 +7,7 @@ unicode-show(1) -- Scan and annotate suspicious Unicode characters
 
 ## SYNOPSIS
 
-**unicode-show** [*FILE*]...
+**unicode-show** [**--**] [*FILE*]...
 
 ## DESCRIPTION
 
@@ -37,6 +37,8 @@ unicode-show(1) -- Scan and annotate suspicious Unicode characters
 ## OPTIONS
 
 This tool takes no options. Any arguments are treated as file paths. If no arguments are given, input is read from standard input.
+
+`--` as the first argument is accepted and ignored. Any later `--` is a file name. Pass `--` before file names that are not under your control: without it, a file named `--` is not scanned.
 
 ## EXIT STATUS
 

@@ -8,7 +8,7 @@ sanitize-string(1) -- Strip markup and control characters from a string
 
 ## SYNOPSIS
 
-`sanitize-string [--help] [--] max_length [string]`
+`sanitize-string [--help] [--no-block] [--no-usage] [--newline] [--] max_length [string]`
 
 ## DESCRIPTION
 
@@ -25,6 +25,24 @@ as the input. Otherwise, the string is read from standard input.
 The `max_length` argument specifies the maximum number of characters to
 output. Set it to `nolimit` to allow arbitrarily long strings. When a
 limit is set, the output is truncated to that many characters.
+
+Newlines and tabs in the text are kept, so untrusted text can still add lines
+to the output.
+
+### Options
+
+* `-h`, `--help`:
+  Print the usage information.
+* `--no-block`:
+  Sanitize standard input line by line instead of reading all of it first.
+  Cannot be combined with a string argument. Markup that spans lines may
+  appear neutralized in the output instead of being removed.
+* `--no-usage`:
+  Do not print the usage information after an argument error.
+* `--newline`:
+  Append a newline to the output.
+* `--`:
+  End of options. Everything after it is `max_length` and the string.
 
 ### Sanitization order
 
@@ -76,7 +94,7 @@ sanitize-string -- nolimit '--help'
 
 ## SEE ALSO
 
-strip-markup(1), stdisplay(1)
+sanitize-echo(1), strip-markup(1), stdisplay(1)
 
 ## AUTHOR
 

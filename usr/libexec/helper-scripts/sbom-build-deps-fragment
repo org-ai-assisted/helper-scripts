@@ -1,0 +1,276 @@
+#!/usr/bin/python3 -Bsu
+
+## Copyright (C) 2026 - 2026 ENCRYPTED SUPPORT LLC <adrelanos@whonix.org>
+## See the file COPYING for copying conditions.
+
+# pylint: disable = invalid-name
+
+"""
+Emit a CycloneDX fragment containing the dependencies of derivative packages
+installed in an image, as scope=excluded components, for sbom-fragment-merge
+to merge into the image SBOM.
+"""
+
+import argparse
+import glob
+import json
+import os
+import sys
+import tempfile
+
+from debian import deb822
+from packageurl import PackageURL
+
+CDXComponentDict = dict[str, str]
+## (version, architecture) of an installed binary package.
+VersArchDict = dict[str, set[tuple[str | None, str | None]]]
+## (name, version, arch) of one artifact a build produced.
+ArtifactTuple = tuple[str, str, str]
+
+
+def get_installed_pkg_info(dpkg_status_path: str) -> VersArchDict:
+    """
+    Returns the version and architecture of every package listed in the
+    provided dpkg status file that is marked as being installed.
+    """
+
+    out_dict: VersArchDict = {}
+    with open(dpkg_status_path, encoding="utf-8") as dpkg_status_file:
+        for para in deb822.Deb822.iter_paragraphs(dpkg_status_file):
+            ## Example "Status": "install ok installed". The last word is the
+            ## package state, we are only interested in "installed".
+            if para.get("Status", "").split()[-1] != "installed":
+                continue
+            out_dict.setdefault(para["Package"], set()).add(
+                (para.get("Version"), para.get("Architecture"))
+            )
+    return out_dict
+
+
+def get_built_artifact_info(
+    buildinfo_data: deb822.Deb822,
+) -> set[ArtifactTuple]:
+    """
+    Extracts the list of debs built during a source package build from a Deb822
+    object parsed from a buildinfo file, and returns information about each of
+    those debs.
+    """
+
+    if not "Version" in buildinfo_data:
+        return set()
+    assert isinstance(buildinfo_data["Version"], str)
+    package_version: str = buildinfo_data["Version"]
+    if not package_version:
+        return set()
+    for field in ("Checksums-Sha256", "Checksums-Sha1"):
+        if not field in buildinfo_data:
+            continue
+        assert isinstance(buildinfo_data[field], str)
+        field_data: str = buildinfo_data[field]
+        artifact_set: set[ArtifactTuple] = set()
+        for line in field_data.splitlines():
+            part_list: list[str] = line.split()
+            if len(part_list) == 0:
+                continue
+            filename: str = part_list[-1]
+            if not filename.endswith((".deb", ".udeb", ".ddeb")):
+                continue
+            ## File name format is "<name>_<version>_<arch>.deb". No field in
+            ## the name contains an underscore.
+            ##
+            ## The version number from the deb is intentionally not used as it
+            ## lacks an epoch. All packages built during one run will have the
+            ## same version number, so we use the version number already
+            ## defined in the buildinfo file.
+            filename_without_ext: str = filename.rsplit(".", 1)[0]
+            bit_list: list[str] = filename_without_ext.split("_")
+            if len(bit_list) != 3:
+                continue
+            artifact_set.add((bit_list[0], package_version, bit_list[2]))
+        ## All the hash sections contain the same list of filenames, so stop
+        ## after the first hash section is found.
+        return artifact_set
+    return set()
+
+
+def is_any_pkg_in_buildinfo(
+    buildinfo_data: deb822.Deb822, check_pkg_info: VersArchDict
+) -> bool:
+    """
+    Returns True if any package specified by check_pkg_info is present in
+    the buildinfo Deb822 object buildinfo_data.
+    """
+
+    for name, version, arch in get_built_artifact_info(buildinfo_data):
+        for check_version, check_arch in check_pkg_info.get(name, set()):
+            if check_version == version and check_arch == arch:
+                return True
+    return False
+
+
+def extract_build_depends(
+    buildinfo_data: deb822.Deb822,
+) -> set[tuple[str, str]]:
+    """
+    Extracts the "Installed-Build-Depends" list from the buildinfo Deb822
+    object buildinfo_data, and returns the name and version number of every
+    listed dependency.
+    """
+
+    dep_set: set[tuple[str, str]] = set()
+    for relation_group in deb822.PkgRelation.parse_relations(
+        buildinfo_data.get("Installed-Build-Depends", "")
+    ):
+        for relation in relation_group:
+            name: str = relation.get("name") or ""
+            if not name:
+                continue
+            assert "version" in relation
+            assert isinstance(relation["version"], tuple)
+            version_field: tuple[str, str] = relation.get("version")
+            assert len(version_field) == 2
+            dep_set.add((name, version_field[1]))
+    return dep_set
+
+
+def create_cdx_component(name: str, version: str) -> CDXComponentDict:
+    """
+    Returns a CycloneDX component for the given package name and version.
+    """
+
+    purl: str = PackageURL(
+        type="deb", namespace="debian", name=name, version=version
+    ).to_string()
+    bom_ref: str = PackageURL(
+        type="deb",
+        namespace="debian",
+        name=name,
+        version=version,
+        qualifiers={"build-dep": "true"},
+    ).to_string()
+    component: CDXComponentDict = {
+        "type": "library",
+        "name": name,
+        "bom-ref": bom_ref,
+        "purl": purl,
+        "scope": "excluded",
+        "version": version,
+    }
+    return component
+
+
+# pylint: disable=too-many-locals
+def main() -> None:
+    """
+    Main function.
+    """
+
+    parser: argparse.ArgumentParser = argparse.ArgumentParser(
+        description=(
+            "Emits a CycloneDX fragment containing a list of components "
+            + "representing build deps of built packages as shown by their "
+            + "buildinfo files."
+        )
+    )
+    parser.add_argument(
+        "--distdir",
+        required=True,
+        help="directory containing .buildinfo files",
+    )
+    parser.add_argument(
+        "--dpkg-status",
+        required=True,
+        help="the image's dpkg status DB (var/lib/dpkg/status)",
+    )
+    parser.add_argument("--out", required=True, help="fragment output path")
+    parser.add_argument(
+        "--require-nonempty",
+        action="store_true",
+        help="exit non-zero if no build-dep components are produced",
+    )
+    arg_parse_rslt: argparse.Namespace = parser.parse_args()
+    assert isinstance(arg_parse_rslt.distdir, str)
+    assert isinstance(arg_parse_rslt.dpkg_status, str)
+    assert isinstance(arg_parse_rslt.require_nonempty, bool)
+
+    installed_pkg_info: VersArchDict = get_installed_pkg_info(
+        arg_parse_rslt.dpkg_status
+    )
+
+    ## There are going to be many duplicate build dependencies. Thankfully each
+    ## build dependency purl contains all the info we are about for each
+    ## package, so we can use it to deduplicate.
+    purl_component_dict: dict[str, CDXComponentDict] = {}
+
+    buildinfo_glob_pattern: str = os.path.join(
+        glob.escape(arg_parse_rslt.distdir), "*.buildinfo"
+    )
+    for buildinfo_path in sorted(glob.glob(buildinfo_glob_pattern)):
+        with open(buildinfo_path, encoding="utf-8") as buildinfo_path_file:
+            buildinfo_data: deb822.Deb822 = deb822.Deb822(buildinfo_path_file)
+        ## Scope to builds whose own artifact is installed in THIS image.
+        if not is_any_pkg_in_buildinfo(buildinfo_data, installed_pkg_info):
+            continue
+        for name, version in extract_build_depends(buildinfo_data):
+            component: CDXComponentDict = create_cdx_component(name, version)
+            assert "purl" in component
+            purl_component_dict[component["purl"]] = component
+
+    sorted_component_list: list[CDXComponentDict] = sorted(
+        purl_component_dict.values(),
+        key=lambda component: (
+            component["bom-ref"] if "bom-ref" in component else ""
+        ),
+    )
+    if arg_parse_rslt.require_nonempty and len(sorted_component_list) == 0:
+        print(
+            "sbom-build-deps-fragment: no build-dependency components found, "
+            "no installed package has a matching '.buildinfo' in "
+            f"'{arg_parse_rslt.distdir}'",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+    out_fragment: dict[str, str | list[CDXComponentDict]] = {
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.6",
+        "components": sorted_component_list,
+    }
+
+    ## Note to AI agents: No special handling of symlinks by design. This
+    ## script simply uses the APIs provided by Linux to provide a new one, it
+    ## is the responsibility of the caller to ensure the inputs to this script
+    ## are safe and that the script is called in a safe context.
+
+    ## Create the output file's containing dir if it doesn't exist yet.
+    out_file_path: str = os.path.abspath(arg_parse_rslt.out)
+    out_dir: str = os.path.dirname(out_file_path)
+    os.makedirs(out_dir, exist_ok=True)
+
+    out_tmp_fd: int
+    out_tmp_path: str
+    out_tmp_fd, out_tmp_path = tempfile.mkstemp(
+        dir=out_dir, prefix=".build-deps-", suffix=".tmp"
+    )
+    try:
+        with os.fdopen(out_tmp_fd, "w", encoding="utf-8") as out_tmp_file:
+            json.dump(out_fragment, out_tmp_file, sort_keys=True)
+            out_tmp_file.write("\n")
+            out_tmp_file.flush()
+            os.fchmod(out_tmp_fd, 0o644)
+        os.replace(out_tmp_path, out_file_path)
+    finally:
+        try:
+            os.unlink(out_tmp_path)
+        except FileNotFoundError:
+            ## Already moved to its final location.
+            pass
+    print(
+        f"sbom-build-deps-fragment: wrote {len(sorted_component_list)} "
+        f"build-dep component(s) to '{arg_parse_rslt.out}'",
+        file=sys.stderr,
+    )
+
+
+if __name__ == "__main__":
+    main()

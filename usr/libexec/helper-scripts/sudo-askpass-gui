@@ -1,0 +1,56 @@
+#!/bin/bash
+
+## Copyright (C) 2023 - 2025 ENCRYPTED SUPPORT LLC <adrelanos@whonix.org>
+## See the file COPYING for copying conditions.
+
+set -o errexit
+set -o nounset
+set -o pipefail
+set -o errtrace
+shopt -s inherit_errexit
+shopt -s shift_verbose
+## style-ok: R-010 -- a password can contain non-ASCII characters
+
+## /usr/lib/openssh/gnome-ssh-askpass is provided by package ssh-askpass-gnome
+## Has a confusing window title "OpenSSH".
+##
+## /usr/bin/ssh-askpass-fullscreen is provided by package ssh-askpass-fullscreen
+## but has a dependency on a X11 library libx11-6.
+##
+## /usr/bin/lxqt-openssh-askpass by package lxqt-openssh-askpass
+## but has a confusing "Enter your SSH passphrase for request:" message.
+##
+## ksshaskpass by package ksshaskpass
+## but comes bundled with KDE Wallet Service.
+##
+## /usr/libexec/seahorse/ssh-askpass by package seahorse
+
+## SUDO_ASKPASS does not pass environment variables.
+
+## Not using ssh-askpass by seahorse due to dependency on seahorse.
+#SEAHORSE_SSH_ASKPASS_TITLE="Authorization required."
+#SEAHORSE_SSH_ASKPASS_MESSAGE="Enter your password."
+#export SEAHORSE_SSH_ASKPASS_TITLE
+#export SEAHORSE_SSH_ASKPASS_MESSAGE
+#/usr/libexec/seahorse/ssh-askpass
+
+## https://askubuntu.com/questions/314395/proper-way-to-let-user-enter-password-for-a-bash-script-using-only-the-gui-with
+
+## "$1": prompt of sudo. Names the account whose password is needed. That is not
+## always the calling user: sudoers options rootpw, targetpw, runaspw.
+## Empty with "sudo --prompt=''".
+prompt="${1:-Password: }"
+## yad does not start if the text is invalid in the current locale. Example: an
+## umlaut with LC_ALL=C.
+if ! printf '%s' "${prompt}" | iconv --to-code=UTF-8 >/dev/null 2>&1; then
+  prompt="$(stecho "${prompt}")"
+fi
+## yad interprets backslash escapes, also with '--no-markup'. Example: DOMAIN\user
+prompt="${prompt//\\/\\\\}"
+
+yad \
+  --title='askpass' \
+  --no-markup \
+  --text="Authentication required. ${prompt}" \
+  --entry \
+  --hide-text

@@ -1,0 +1,29 @@
+#!/bin/bash
+
+## Copyright (C) 2026 - 2026 ENCRYPTED SUPPORT LLC <adrelanos@whonix.org>
+## See the file COPYING for copying conditions.
+
+## AI-Assisted
+
+## Prints the desktop variables that /etc/profile sets, as arguments for env, one per line.
+## A variable that it does not set is empty, which programs treat as not set.
+##
+## For programs that run as root and must not take them from the user. Start it
+## with 'env --ignore-environment HOME='/root' PATH="${PATH}"':
+## - /etc/profile adds to a value that is already set.
+## - The profile script of flatpak adds a directory below HOME to XDG_DATA_DIRS.
+## - Without PATH, bash searches the current directory too.
+##
+## Out of scope (threat model C in developer-meta-files/agents/security.md: same
+## principal, full rights): a caller that is already root and sets a HOME with own
+## file types, and an /etc/profile that prints line breaks or exits.
+
+## style-ok: R-010 -- no strict mode: profile scripts are not written for it
+
+# shellcheck disable=SC1091  # not part of the source tree
+source /etc/profile >/dev/null
+
+printf '%s\n' \
+  "XDG_CONFIG_DIRS=${XDG_CONFIG_DIRS:-}" \
+  "XDG_DATA_DIRS=${XDG_DATA_DIRS:-}" \
+  "BROWSER=${BROWSER:-}"

@@ -41,7 +41,7 @@ fi
 if [ -d "${flocker_runtime_dir}" ] && [ ! -L "${flocker_runtime_dir}" ] && [ -O "${flocker_runtime_dir}" ]; then
   flocker_temp_folder="${flocker_runtime_dir}/flocker-temp-folder"
 else
-  printf '%s\n' "$0: ERROR: no per-user runtime dir with proper ownership, cannot create a lock directory!" 1>&2
+  printf '%s\n' "$0: ERROR: no per-user runtime dir with proper ownership at '${flocker_runtime_dir}', cannot create a lock directory! Log in first, or create it." 1>&2
   exit 1
 fi
 mkdir --parents -- "${flocker_temp_folder}"
@@ -75,32 +75,32 @@ flocker_path_substituted="${flocker_path_substituted//./_dot_}"
 flocker_lockfile="${flocker_temp_folder}/${flocker_path_substituted}"
 
 if ! test -f "${flocker_lockfile}"; then
+  ## style-ok: lpe-symlink-follow -- the directory belongs to the caller, checked above.
   touch -- "${flocker_lockfile}"
 fi
 
 if [ "${FLOCKER-}" != "${0}" ]; then
   true "${BASH_SOURCE[0]}: INFO: FLOCKER set to self: no"
 
-  if ! flock --exclusive --nonblock "${flocker_lockfile}" /usr/bin/true 2>/dev/null; then
-    printf '%s\n' "${0}: another instance is already running; exiting." 1>&2
-    exit 75
+  ## A caller whose work must not be skipped can set LOCK_WAIT to 'true' to run
+  ## after the other instance instead of exiting.
+  flocker_opts=( '--conflict-exit-code' '75' '--close' '--exclusive' )
+  if [ "${LOCK_WAIT-}" != 'true' ]; then
+    flocker_opts+=( '--nonblock' )
+    if ! flock --exclusive --nonblock "${flocker_lockfile}" /usr/bin/true 2>/dev/null; then
+      printf '%s\n' "${0}: another instance is already running; exiting." 1>&2
+      exit 75
+    fi
   fi
 
   if test -o xtrace; then
-    ## Code duplication. Also in xtrace.bsh function shellopts_with_xtrace.
-    ## This helper intentionally avoids sourcing dependencies.
-    ## TODO: Do we need to avoid sourcing dependencies?
-    case ":${SHELLOPTS-}:" in
-      *:xtrace:*)
-        flocker_shellopts="${SHELLOPTS-}"
-        ;;
-      *)
-        flocker_shellopts="${SHELLOPTS-}:xtrace"
-        ;;
-    esac
-    exec env SHELLOPTS="${flocker_shellopts}" FLOCKER="${0}" flock --conflict-exit-code 75 --close --exclusive --nonblock "${flocker_lockfile}" "${0}" "${@}"
+    # shellcheck source=./xtrace.bsh
+    source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/xtrace.bsh
+    shellopts_with_xtrace
+    # shellcheck disable=SC2154
+    exec env SHELLOPTS="${shellopts_with_xtrace_out}" FLOCKER="${0}" flock "${flocker_opts[@]}" "${flocker_lockfile}" "${0}" "${@}"
   else
-    exec env FLOCKER="${0}" flock --conflict-exit-code 75 --close --exclusive --nonblock "${flocker_lockfile}" "${0}" "${@}"
+    exec env FLOCKER="${0}" flock "${flocker_opts[@]}" "${flocker_lockfile}" "${0}" "${@}"
   fi
   ## Never reached due to 'exec' above.
 fi
@@ -117,12 +117,14 @@ if [ "${lockfile_wrap}" = "yes" ]; then
     printf '%s\n' "${0}: ERROR: usage: ${0} <lock-key> -- <command> [args...]" 1>&2
     exit 2
   fi
-  unset LOCK_NAME FLOCKER
+  unset LOCK_NAME LOCK_WAIT FLOCKER
   exec -- "${@}"
 fi
 
 ## FLOCKER is set and lockfile_wrap is not set to 'yes', therefore we've
-## successfully locked already and can allow the sourcing script to run.
+## successfully locked already and can allow the sourcing script to run. An
+## exported LOCK_WAIT would make the locks of its child processes wait, too.
+unset LOCK_WAIT
 
 true "${BASH_SOURCE[0]}: INFO: FLOCKER set to self: yes"
 

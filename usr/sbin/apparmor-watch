@@ -13,6 +13,7 @@ set -o pipefail
 set -o errtrace
 shopt -s inherit_errexit
 shopt -s shift_verbose
+export LC_ALL=C
 
 if [ "$(id -u)" != "0" ]; then
    printf '%s\n' "ERROR: Must run as root." >&2
@@ -21,7 +22,7 @@ if [ "$(id -u)" != "0" ]; then
 fi
 
 while read -r -d $'\n' line; do
-   line=$(printf '%s\n' "${line}" | grep "ALLOWED\|DENIED")
+   line=$(printf '%s\n' "${line}" | grep "ALLOWED\|DENIED") || continue
    line=$(printf '%s\n' "${line}" | sed -e 's/pid=.* comm/comm/g')
    line=$(printf '%s\n' "${line}" | sed -e 's/ fsuid.*//g')
    if [ "${line}" = "" ]; then

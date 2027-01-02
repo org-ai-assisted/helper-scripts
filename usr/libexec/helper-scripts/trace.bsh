@@ -63,6 +63,7 @@ ${two} (line number: ${one})"
 process_backtrace() {
    local -
    set +x
+   local LC_ALL=C
    local trace cp cmdline pp loop_counter who_ami ps_p_output
    loop_counter=0
    who_ami="$(whoami)" || true
@@ -104,6 +105,9 @@ process_backtrace() {
          ## "tac | grep --line-number" does not mis-number this entry
          ## across embedded newlines.
          cmdline="$(tr '\000\n\r' '   ' < "/proc/${cp}/cmdline")" || true
+         ## Arguments are outside text. No stecho: this function also reports
+         ## that stecho is missing.
+         cmdline="$(printf '%s' "${cmdline}" | LC_ALL=C tr --complement '\040-\176' '_')" || true
       else
          ps_p_output="$(ps --no-headers -p "${cp}")" || true
          printf '%s\n' "process_backtrace ERROR: /proc/${cp}/cmdline missing | ps: ${ps_p_output}" >&2

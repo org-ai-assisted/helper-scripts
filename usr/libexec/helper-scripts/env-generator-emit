@@ -16,32 +16,23 @@
 ## sourcing script misbehavior, sourcing script termination, or environment
 ## load failures, respectively.
 
-env_sorted_safe() {
-  local env_item
-  while IFS= read -r -d '' env_item; do
-    printf '%q\n' "${env_item}"
-  done < <(env --null | sort --zero-terminated)
-}
-
 name="${0##*/}"
 script="/etc/profile.d/${name}.sh"
 
 if [ -r "${script}" ]; then
-  before="$(env_sorted_safe)"
+  declare -A env_before=()
+  ## Same pipeline as below: bash passes a different SHLVL to a single command.
+  while IFS= read -r -d '' env_item; do
+    env_before["${env_item}"]=1
+  done < <(env --null | sort --zero-terminated)
 
   # shellcheck disable=SC1090
   . "${script}" >/dev/null 2>&1 || true
 
-  after="$(env_sorted_safe)"
-  out_env_data="$(comm -13 <(printf '%s\n' "${before}") <(printf '%s\n' "${after}"))"
-
-  while read -r out_env_line; do
-    ## comm emits a leading empty line when out_env_data is empty, skip it.
-    [ -n "${out_env_line}" ] || continue
-    ## out_env_line is a shell-quoted environment variable item, word splitting
-    ## expands it back into its original form safely.
-    # shellcheck disable=SC2086
-    out_env_item=${out_env_line}
+  while IFS= read -r -d '' out_env_item; do
+    if [ -n "${env_before["${out_env_item}"]:-}" ]; then
+      continue
+    fi
     out_env_name="${out_env_item%%=*}"
     out_env_val="${out_env_item#*=}"
     ## Backslashes have to be escaped first.
@@ -57,5 +48,5 @@ if [ -r "${script}" ]; then
     ## The value and only the value must be wrapped in double quotes so newlines
     ## in the value are allowed.
     printf '%s\n' "${out_env_name}=\"${out_env_val}\""
-  done <<< "${out_env_data}"
+  done < <(env --null | sort --zero-terminated)
 fi

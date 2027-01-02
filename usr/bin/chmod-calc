@@ -1,5 +1,7 @@
 #!/usr/bin/python3 -Bsu
 
+"exec" "bash" "-c" "printf '%s\n' '$0: ERROR: Do not execute this script with bash!' >&2; exit 1"
+
 ## Copyright (C) 2024 - 2025 ENCRYPTED SUPPORT LLC <adrelanos@whonix.org>
 ## See the file COPYING for copying conditions.
 
@@ -33,6 +35,8 @@ import argparse
 import pwd
 import grp
 import subprocess
+
+from stdisplay.stdisplay import stdisplay
 
 def get_permission_bits(mode, mask):
     """Extract permission bits for read, write, execute."""
@@ -142,6 +146,10 @@ def has_immutable(file_path):
     except FileNotFoundError:
         return "No"
 
+def show(text):
+    """Print text that may contain file names chosen by others."""
+    print(stdisplay(text, sgr=-1))
+
 def display_permissions(file_path):
     """Display file permissions, type, and attributes."""
     try:
@@ -185,31 +193,31 @@ def display_permissions(file_path):
         parent_symlink_info = detect_underlying_symlink_folder(file_path)
 
         # Display the results
-        print(f"Permissions for: '{file_path}'")
-        print(f"Type: {file_type}")
-        print(f"Owner: {owner}")
-        print(f"Group: {group}")
-        print(f"Octal Permissions: {octal_perms}")
-        print(f"File Size: {file_size} bytes")
-        print(f"Link Count: {link_count}")
-        print(f"Hidden File: {is_hidden}")
-        print(f"ACLs: {acl_status}")
-        print(f"Extended Attributes: {xattr_status}")
-        print(f"Capabilities: {capabilities}")
-        print(f"Immutable (chattr +i): {immutable_status}\n")
-        print(f"Symlink: {symlink_info}\n")
-        print(f"Parent Folder Symlink: {parent_symlink_info}\n")
-        print(f"{'Category':<10} {'Read':<6} {'Write':<6} {'Execute':<8}")
+        show(f"Permissions for: '{file_path}'")
+        show(f"Type: {file_type}")
+        show(f"Owner: {owner}")
+        show(f"Group: {group}")
+        show(f"Octal Permissions: {octal_perms}")
+        show(f"File Size: {file_size} bytes")
+        show(f"Link Count: {link_count}")
+        show(f"Hidden File: {is_hidden}")
+        show(f"ACLs: {acl_status}")
+        show(f"Extended Attributes: {xattr_status}")
+        show(f"Capabilities: {capabilities}")
+        show(f"Immutable (chattr +i): {immutable_status}\n")
+        show(f"Symlink: {symlink_info}\n")
+        show(f"Parent Folder Symlink: {parent_symlink_info}\n")
+        show(f"{'Category':<10} {'Read':<6} {'Write':<6} {'Execute':<8}")
         for category, perms in permissions.items():
-            print(f"{category:<10} {perms['Read']:<6} {perms['Write']:<6} {perms['Execute']:<8}")
-        print("\nSpecial Attributes:")
+            show(f"{category:<10} {perms['Read']:<6} {perms['Write']:<6} {perms['Execute']:<8}")
+        show("\nSpecial Attributes:")
         for bit, status in special_bits.items():
-            print(f"{bit}: {status}")
+            show(f"{bit}: {status}")
 
     except FileNotFoundError:
-        print(f"Error: File '{file_path}' not found.")
+        show(f"Error: File '{file_path}' not found.")
     except PermissionError:
-        print(f"Error: Permission denied to access '{file_path}'.")
+        show(f"Error: Permission denied to access '{file_path}'.")
 
 def main():
     parser = argparse.ArgumentParser(description="chmod calculator to display permissions, type, and attributes of a file.")

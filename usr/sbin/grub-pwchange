@@ -10,8 +10,8 @@ set -o pipefail
 shopt -s inherit_errexit
 shopt -s shift_verbose
 
-# shellcheck source=../libexec/helper-scripts/usr/libexec/helper-scripts/manage_lc_all_c.bsh
-source /usr/libexec/helper-scripts/manage_lc_all_c.bsh
+# shellcheck source=../libexec/helper-scripts/manage_lc_all_c.bsh
+source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/manage_lc_all_c.bsh
 
 enable_lc_all_c
 
@@ -135,4 +135,5 @@ if grub-password-status-check &>/dev/null; then
    printf "%s\n" "$0: SUCCESS: GRUB bootloader password for GRUB account '${user}' was set successfully in '${grub_config_file}'." >&2
 else
    printf "%s\n" "$0: ERROR: Failed to set GRUB password for GRUB account '${user}'. To debug, run: sudo grub-password-status-check" >&2
+   exit 1
 fi

@@ -397,6 +397,7 @@ set_labwc_keymap() {
   if ! overwrite "${labwc_config_path}" "${labwc_env_file_string}" >/dev/null ; then
     log error "${FUNCNAME[0]}: Cannot write new 'labwc' environment config '${labwc_config_path}'!"
     if [ -n "${labwc_config_bak_path}" ]; then
+      ## style-ok: lpe-root-write-user-path -- root gets here through set-system-keymap only, with a path below /etc. set-labwc-keymap refuses root.
       if ! mv --no-target-directory -- "${labwc_config_bak_path}" "${labwc_config_path}" ; then
         log error "${FUNCNAME[0]}: Also failed to restore backup 'labwc' environment config from '${labwc_config_bak_path}' to '${labwc_config_path}'!"
       fi
@@ -416,7 +417,7 @@ set_labwc_keymap() {
     log notice "${FUNCNAME[0]}: Skipping command 'labwc --reconfigure' due to '--no-reload' option."
   elif [ "${do_live_changes}" = 'false' ]; then
     log notice "${FUNCNAME[0]}: Skipping command 'labwc --reconfigure' due to '--no-live-changes' option."
-  elif ischroot --default-false; then
+  elif in-chroot-check; then
     log notice "${FUNCNAME[0]}: Skipping executing 'labwc --reconfigure' inside chroot, ok."
   elif [ "$(id --user)" = 0 ]; then
     log notice "${FUNCNAME[0]}: Skipping executing 'labwc --reconfigure' because running as root, ok."
@@ -443,6 +444,7 @@ set_labwc_keymap() {
   ## configuration back (or just delete the new config file if there wasn't an
   ## old config file).
   if [ -n "${labwc_config_bak_path}" ]; then
+    ## style-ok: lpe-root-write-user-path -- root gets here through set-system-keymap only, with a path below /etc. set-labwc-keymap refuses root.
     if ! mv --no-target-directory -- "${labwc_config_bak_path}" "${labwc_config_path}" ; then
       log error "${FUNCNAME[0]}: Cannot move backup 'labwc' environment config '${labwc_config_bak_path}' to original location '${labwc_config_path}'!"
       return 1
@@ -495,7 +497,7 @@ dracut_run() {
     log notice "${FUNCNAME[0]}: Skipping command 'dracut --regenerate-all --force' due to '--no-live-changes' option."
     return 0
   fi
-  if ischroot --default-false; then
+  if in-chroot-check; then
     ## Inside chroot such as during image builds it may be best to leave running dracut to the build tool.
     log notice "${FUNCNAME[0]}: Skipping command 'dracut --regenerate-all --force' inside chroot, ok."
     return 0
@@ -660,7 +662,7 @@ set_console_keymap() {
     return 0
   fi
 
-  if ischroot --default-false; then
+  if in-chroot-check; then
     log notice "${FUNCNAME[0]}: Skipping command 'systemctl --no-block --no-pager restart keyboard-setup.service' inside chroot, ok."
     return 0
   fi
@@ -690,7 +692,7 @@ labwc_kb_reload_root() {
     return 0
   fi
 
-  if ischroot --default-false; then
+  if in-chroot-check; then
     log notice "${FUNCNAME[0]}: Skipping sending SIGHUP to 'labwc' inside chroot, ok."
     return 0
   fi
@@ -867,7 +869,7 @@ rebuild_grub_config() {
     return 0
   fi
 
-  if ischroot --default-false; then
+  if in-chroot-check; then
     ## Inside chroot such as during image builds it may be best to leave running update-grub to the build tool.
     log notice "${FUNCNAME[0]}: Skipping command 'update-grub' inside chroot, ok."
     return 0
@@ -944,7 +946,7 @@ set_grub_keymap() {
   done
   (IFS='-'; printf '%s\n' "${name_part_list[*]}" | sponge -- "${grub_kb_layout_dir}/user-layout.name")
 
-  rebuild_grub_config
+  rebuild_grub_config || return 1
 
   log notice "${FUNCNAME[0]}: GRUB keymap configuration success."
 }
@@ -995,7 +997,7 @@ build_all_grub_keymaps() {
     fi
   done
 
-  rebuild_grub_config
+  rebuild_grub_config || return 1
 
   log notice "${FUNCNAME[0]}: Done building keyboard layouts for GRUB."
 }
@@ -1094,9 +1096,6 @@ Type 'exit' to quit without changing keyboard layout settings.
       ## 'timeout' is not compatible with the pager and '--no-pager' is unwanted.
       #"${timeout_command[@]}" localectl --no-pager list-x11-keymap-layouts
       localectl-static list-x11-keymap-layouts
-      ## TODO: Minor. Replace above using 'pager' or similar?
-      #printf '%s\n' "${localectl_kb_layouts}" | pager
-      ##       localectl's default pager is better. It does not clear output of this script.
       continue
     fi
     if [ "${layout_str}" = 'help' ]; then
@@ -1334,7 +1333,7 @@ parse_cmd() {
 }
 
 ## Debugging.
-# ischroot() {
+# in-chroot-check() {
 #   true
 # }
 # dracut() {
@@ -1365,7 +1364,7 @@ main() {
   has stcat
   has sponge
   has timeout
-  has ischroot
+  has in-chroot-check
   has jq
   has tr
   has loginctl

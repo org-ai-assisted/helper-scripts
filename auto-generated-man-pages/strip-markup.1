@@ -11,8 +11,8 @@
 If a string is provided as an argument, it is used as the input\. Otherwise, the string is read from standard input\.
 .P
 HTML character references (such as \fB&amp;\fR, \fB&lt;\fR, \fB&#60;\fR) are decoded to their corresponding characters\. This decoding can produce non\-printable or otherwise dangerous characters: for example \fB&#0;\fR, \fB&#27;\fR, and \fB&#x202e;\fR decode to NUL, the ESC that begins ANSI escape sequences, and the Unicode right\-to\-left override respectively\. The decoded output can therefore be \fBmore dangerous than the input\fR \- harmless literal text such as \fB&#x202e;\fR becomes a real control character \- and is not safe to print to a terminal as\-is\.
-.SS "Double\-strip protection"
-\fBstrip\-markup\fR performs two consecutive strip passes over the input\. If the second pass further transforms the text, this indicates that the first pass revealed new markup that was hidden inside nested tags (for example, \fB<<b>b>Bold<</b>/b>\fR)\. In this case, the tool treats the input as malicious and replaces all \fB<\fR, \fB>\fR, and \fB&\fR characters in the first\-pass result with underscores (\fB_\fR), so that the neutered text is visible to the user as a warning\.
+.SS "Neutralized characters"
+After the tags are removed, every remaining \fB<\fR, \fB>\fR and \fB&\fR is replaced with an underscore (\fB_\fR)\. This also affects harmless text: \fB1 < 2\fR becomes \fB1 _ 2\fR\. Markup hidden inside nested tags (for example, \fB<<b>b>Bold<</b>/b>\fR) stays visible in this neutralized form\.
 .SS "Scope"
 \fBstrip\-markup\fR ensures that its output does not contain HTML tags\. It does \fBnot\fR escape the output for safe embedding in HTML attributes or other HTML contexts\. If the output will be inserted into HTML, the caller is responsible for applying appropriate context\-specific escaping\.
 .P

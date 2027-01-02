@@ -36,7 +36,10 @@ if was_executed "${BASH_SOURCE[0]}"; then
 fi
 
 output_cmd() {
+   local LC_ALL=C
    msg="$*"
+   ## Bash only: runs confined under sdwdate, which must not depend on stecho.
+   msg="${msg//[^[:print:]$'\n\t']/_}"
    printf '%s\n' "__ ${msg}"
 }
 
@@ -114,10 +117,8 @@ sudo -u sdwdate $0"
 onion_time_script_status() {
    if [ -f "${anondate_state_folder}/onion-time-script-after-boot" ]; then
       output_cmd "Status: Subsequent run after boot."
-      onion_time_script_status_boot=true
    else
       output_cmd "Status: First run after boot. (Creating file '${anondate_state_folder}/onion-time-script-after-boot'.)"
-      onion_time_script_status_boot=false
       touch "${anondate_state_folder}/onion-time-script-after-boot"
    fi
 }
@@ -254,12 +255,6 @@ tor_bootstrap_check() {
       check_tor_bootstrap_status
    fi
 
-   ## TODO:
-   ## When using an old Tor consensus which might be the case when no Tor
-   ## circuit has been established yet, there is no point to check Tor
-   ## consensus time as it might be outdated leading to concluding that the
-   ## clock is fast.
-
    ## Could be 100% bootstrap process but still no Tor circuit established yet.
 
    if [ "${VM}" = "Workstation" ]; then
@@ -306,12 +301,8 @@ tor_consensus_time_sanity_check() {
       fi
       if [ "${current_unixtime}" -ge "${tor_consensus_valid_until_unixtime}" ]; then
          clock_tor_consensus_check_result="fast"
-         if [ "${onion_time_script_status_boot}" = "true" ]; then
-            clock_tor_consensus_check_msg="The clock might be too fast. Clock is faster than consensus/valid-until ${tor_consensus_valid_until_output}. \
-extra guess: Tor consensus might be outdated and download might still be in progress since this is the first run after boot."
-         else
-            clock_tor_consensus_check_msg="The clock might be too fast. Clock is faster than consensus/valid-until ${tor_consensus_valid_until_output}. extra guess: None."
-         fi
+         clock_tor_consensus_check_msg="The clock might be too fast (faster than consensus/valid-until ${tor_consensus_valid_until_output}), \
+OR the Tor consensus might be outdated (a fresh one might not be downloaded yet)."
       else
          true
       fi
@@ -333,18 +324,6 @@ extra guess: Tor consensus might be outdated and download might still be in prog
    else
       output_cmd "Tor Consensus Time Sanity Check: ${clock_tor_consensus_check_msg}"
    fi
-
-   ## TODO
-   ## Would have to parse tor_bootstrap_status.
-   ## In case Tor cannot fetch Tor consensus $tor_consensus_valid_after_exit_code /
-   ## $tor_consensus_valid_until_exit_code may be zero but $tor_consensus_valid_until_output
-   ## may be empty.
-   #if [ ! "$clock_tor_consensus_check_result" = "ok" ]; then
-   #   if [ "$VM" = "Gateway" ]; then
-   #      exit_code=1
-   #      exit "$exit_code"
-   #   fi
-   #fi
 }
 
 connectivity_test() {

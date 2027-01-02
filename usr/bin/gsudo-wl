@@ -9,7 +9,7 @@ set -o errtrace
 set -o pipefail
 shopt -s inherit_errexit
 shopt -s shift_verbose
-export LC_ALL=C
+## style-ok: R-010 -- the application must get the language of the user
 
 # shellcheck source=../libexec/helper-scripts/check_runtime.bsh
 source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/check_runtime.bsh || true
@@ -33,10 +33,19 @@ fi
 
 if [ "$(id --user)" != '0' ]; then
   true "INFO: Not running as root. Re-executing using sudo."
+  ## Password prompt if there is no terminal, for example if started from the
+  ## menu of a file manager. '--askpass': sudo ignores it without DISPLAY.
+  export SUDO_ASKPASS="${SUDO_ASKPASS:-${HELPER_SCRIPTS_PATH:-}/usr/libexec/helper-scripts/sudo-askpass-gui}"
+  sudo_options=()
+  if ! true 2>/dev/null </dev/tty; then
+    sudo_options+=( "--askpass" )
+  fi
   if test -o xtrace; then
-    sudo -- env SHELLOPTS="$(shellopts_with_xtrace)" "$0" "$@"
+    shellopts_with_xtrace
+    # shellcheck disable=SC2154
+    sudo "${sudo_options[@]}" -- env SHELLOPTS="${shellopts_with_xtrace_out}" "$0" "$@"
   else
-    sudo -- "$0" "$@"
+    sudo "${sudo_options[@]}" -- "$0" "$@"
   fi
   exit "$?"
 fi
@@ -152,9 +161,26 @@ trap teardown EXIT INT TERM
 
 setup
 unset WAYLAND_SOCKET
+## The application gets its own D-Bus session, which ends with it. Root has none,
+## and applications such as pcmanfm-qt then exit without opening a window. The
+## session of the user is not an option: root would trust services of the user.
+## The configuration file prevents that D-Bus starts further services as root.
+##
+## Without XDG_CONFIG_DIRS and QT_QPA_PLATFORMTHEME, Qt applications have no icons.
+## XDG_DATA_DIRS and BROWSER select the applications for files and links.
+## All can make root run code, so do not take them from the user.
+##
+## The application does not get the lock files. Otherwise, a background program that it
+## leaves behind would keep the locks, and block every further start.
+profile_variables="$(env --ignore-environment HOME='/root' PATH="${PATH}" "${HELPER_SCRIPTS_PATH:-}/usr/libexec/helper-scripts/profile-desktop-variables")"
+readarray -t profile_variables_list <<< "${profile_variables}"
 env \
   XDG_RUNTIME_DIR="${root_xdg_runtime_dir}" \
   WAYLAND_DISPLAY="${target_wayland_socket_name}" \
   QT_QPA_PLATFORM='wayland' \
   GDK_BACKEND='wayland' \
-  "$@"
+  QT_QPA_PLATFORMTHEME='lxqt' \
+  "${profile_variables_list[@]}" \
+  dbus-run-session \
+  --config-file="${HELPER_SCRIPTS_PATH:-}/usr/share/helper-scripts/gsudo-dbus-session.conf" \
+  -- "$@" {read_lock_fd}>&- {write_lock_fd}>&-

@@ -8,6 +8,8 @@ import stat
 import logging
 import sys
 
+from stdisplay.stdisplay import stdisplay
+
 # Configure logging to output to stderr
 logging.basicConfig(
     stream=sys.stderr,
@@ -27,7 +29,7 @@ while idx < len(stat_list):
     try:
         statrslt = os.stat(item)
         print("{} |-| {} |-| {} |-| {}".format(
-            item,
+            stdisplay(item, sgr=-1),
             statrslt[stat.ST_UID],
             statrslt[stat.ST_GID],
             stat.filemode(statrslt[stat.ST_MODE])
@@ -37,5 +39,7 @@ while idx < len(stat_list):
             for subitem in subitems:
                 stat_list.append(item + '/' + subitem)
     except Exception as e:
-        logging.error("Error processing item %s: %s", item, e)
+        logging.error(
+            "%s", stdisplay(f"Error processing item {item}: {e}", sgr=-1)
+        )
     idx += 1

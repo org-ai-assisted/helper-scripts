@@ -65,6 +65,8 @@ ${supported_terminal_emulator_apps}
 
 PPID: ${PPID}
 $0 was called by: $(ps --no-headers -o command "${PPID}")" || true
+   ## Contains the caller's command line. 'yad' interprets markup.
+   error_message="$(printf '%s\n' "${error_message}" | sanitize-string --no-block -- nolimit)"
    if has yad; then
       yad --error --text "${error_message}" >/dev/null 2>&1 || true
    elif has kdialog; then

@@ -1,0 +1,53 @@
+sanitize-echo(1) -- Print a string without markup and escape sequences
+======================================================================
+
+<!--
+# Copyright (C) 2026 - 2026 ENCRYPTED SUPPORT LLC <adrelanos@whonix.org>
+# See the file COPYING for copying conditions.
+-->
+
+## SYNOPSIS
+
+`sanitize-echo [--help] [--max-length LENGTH] [--] [string...]`
+
+## DESCRIPTION
+
+`sanitize-echo` sanitizes text like `sanitize-string`(1) and adds a newline
+at the end. Multiple strings are joined with a space. If no string is given,
+the text is read from standard input.
+
+Newlines and tabs in the text are kept, so untrusted text can still add lines
+to the output.
+
+### Options
+
+* `-h`, `--help`:
+  Print the usage information.
+* `--max-length LENGTH`:
+  Truncate the text to that many characters. Omit it or use `nolimit` to
+  allow arbitrarily long text.
+* `--`:
+  End of options. Everything after it is text. Use it whenever the text is
+  not under your control, since it could start with `-`.
+
+Unlike `stecho`(1), `sanitize-echo` does not print a leading `--`.
+
+## RETURN VALUES
+
+* `0` Successfully sanitized and printed the text.
+* `1` Usage error.
+
+## EXAMPLES
+
+<code>
+sanitize-echo -- "${untrusted_string}"<br>
+sanitize-echo --max-length 100 -- "${untrusted_string}"
+</code>
+
+## SEE ALSO
+
+sanitize-string(1), strip-markup(1), stdisplay(1)
+
+## AUTHOR
+
+This man page has been written by Patrick Schleizer (adrelanos@whonix.org).

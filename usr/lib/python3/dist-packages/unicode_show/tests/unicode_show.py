@@ -593,6 +593,33 @@ FILENAME_PLACEHOLDER:1: [missing newline at end]
             args=[dir_str],
         )
 
+    def test_end_of_options(self) -> None:
+        """
+        Tests if one leading '--' is dropped and a second one is a file name.
+        """
+
+        dir_str: str = tempfile.gettempdir()
+        self._test_args(
+            main_func=unicode_show_main,
+            argv0=self.argv0,
+            stdout_string="",
+            stderr_string=f"""\
+[ERROR] File read error [{dir_str}]: [Errno 21] Is a directory: '{dir_str}'
+""",
+            exit_code=2,
+            args=["--", dir_str],
+        )
+        self._test_args(
+            main_func=unicode_show_main,
+            argv0=self.argv0,
+            stdout_string="",
+            stderr_string="""\
+[ERROR] File read error [--]: [Errno 2] No such file or directory: '--'
+""",
+            exit_code=2,
+            args=["--", "--"],
+        )
+
     def test_describe_char_allowed_characters(self) -> None:
         """
         Tests if describe_char outputs allowed characters literally rather

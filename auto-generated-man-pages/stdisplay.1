@@ -4,17 +4,17 @@
 .SH "NAME"
 \fBstdisplay\fR \- Sanitize text to be safely printed to the terminal
 .SH "SYNOPSIS"
-\fBstprint [TEXT\|\.\|\.\|\.]\fR
+\fBstprint [\-\-] [TEXT\|\.\|\.\|\.]\fR
 .br
 \fBstecho [TEXT\|\.\|\.\|\.]\fR
 .br
-\fBstcat [FILE\|\.\|\.\|\.]\fR
+\fBstcat [\-\-] [FILE\|\.\|\.\|\.]\fR
 .br
-\fBstcatn [FILE\|\.\|\.\|\.]\fR
+\fBstcatn [\-\-] [FILE\|\.\|\.\|\.]\fR
 .br
-\fBsttee [FILE\|\.\|\.\|\.]\fR
+\fBsttee [\-\-] [FILE\|\.\|\.\|\.]\fR
 .br
-\fBstsponge [FILE]\fR
+\fBstsponge [\-\-] [FILE\|\.\|\.\|\.]\fR
 .br
 .SH "DESCRIPTION"
 \fBstdisplay\fR is a Python library used to safely print text from untrusted sources, sanitizing non\-ASCII characters and dangerous ANSI escape sequences\. From the latter, only a strict subset of SGR (Select Graphic Rendition) attributes, line feeds (\fB\en\fR), and horizontal tabs (\fB\et\fR) are allowed\.
@@ -28,7 +28,7 @@ If the environment variable \fB$COLORTERM\fR is set to \fBtruecolor\fR, 24\-bit 
 If none of the above match, the terminal referenced by the environment variable \fB$TERM\fR is queried for its \fBcolors\fR capability, which returns how many colors the terminal supports\.
 .IP "" 0
 .P
-Tools based on this library have no option parameters\. Everything is treated either as text or file, depending on the tool used\. Therefore, \fB\-\-\fR is interpreted as text and not as the end of options\.
+Tools based on this library have no option parameters\. Everything is treated either as text or file, depending on the tool used\.
 .P
 Each tool behaves as if their shell utility counterpart was used without any options:
 .TS
@@ -38,10 +38,16 @@ Sanitizer Command	Non-Sanitizing Equivalent
 stprint	printf
 stecho	echo
 stcat	cat
-stcatn	stcat plust end with \en
+stcatn	stcat plus end with \en
 sttee	tee
 stsponge	sponge
 .TE
+.SS "End\-of\-options ('\-\-')"
+\fBstprint\fR, \fBstcat\fR, \fBstcatn\fR, \fBsttee\fR and \fBstsponge\fR accept \fB\-\-\fR as the first argument and ignore it\. Any later \fB\-\-\fR is text or a file name\. To use a first argument that is itself \fB\-\-\fR, write it twice: \fBstcat \-\- \-\-\fR\.
+.P
+\fBstecho\fR does not support \fB\-\-\fR and prints it, like \fBecho\fR\.
+.P
+\fBstcat\fR and \fBstcatn\fR read standard input for the file name \fB\-\fR, also after \fB\-\-\fR\. Use \fB\./\-\fR for a file of that name\.
 .SH "RETURN VALUES"
 .IP "\(bu" 4
 \fB0\fR Successfully printed text\.
@@ -73,7 +79,9 @@ stcat < /untrusted/file
 .br
 untrusted\-cmd 2>&1 | stcat
 .br
-\fRstcat < <(untrusted\-cmd 2>&1)
+# Or with Bash/Zsh syntax:
+.br
+stcat < <(untrusted\-cmd 2>&1)\fR
 .P
 Concatenate files:
 .P
@@ -98,7 +106,7 @@ Adding a newline at the end of each file in case it is not empty and does not en
 Trimming trailing whitespace\.
 .IP "" 0
 .SH "EXAMPLE: STTEE/STSPONGE"
-The tools \fBsttee\fR and \fBstsponge\fR have the same usage but differ when writing\. While \fBsttee\fR always writes to standard output as soon as it is read, \fBstsponge\fR only writes to standard output if no file is provided, and the write is atomic\.
+The tools \fBsttee\fR and \fBstsponge\fR have the same usage but differ when writing\. While \fBsttee\fR always writes to standard output as soon as it is read, \fBstsponge\fR only writes to standard output if no file is provided, and reads all input before writing\. The file is overwritten in place, so an interrupted write can leave it incomplete\.
 .P
 Copy standard input to standard output and optionally to a file:
 .P
@@ -106,7 +114,9 @@ Copy standard input to standard output and optionally to a file:
 .br
 printf '%s' "${untrusted_string}" | sttee /trusted/file
 .br
-sttee /trusted/file < /untrusted/file</br>\fR
+sttee /trusted/file < /untrusted/file
+.br
+\fR
 .P
 Only \fBstsponge\fR can sanitize a file in\-place:
 .P
@@ -128,9 +138,9 @@ To have space\-separated items, simply add a space between them:
 .br
 stprint "${untrusted_string}" " ${another_untrusted_string}"\fR
 .P
-Print with heredoc to avoid quoting problems:
+Print with heredoc to avoid quoting problems\. \fBstprint\fR and \fBstecho\fR do not read standard input, so use \fBstcat\fR:
 .P
-\fBstprint <<EOF
+\fBstcat <<EOF
 .br
 ${untrusted_string}
 .br
@@ -140,14 +150,15 @@ Print a variable as\-is:
 .P
 \fBvar="$(stprint "${untrusted_string}")"
 .br
-\fR
-.SH "Or Bash/Zsh syntax:<br>"
+## Or Bash/Zsh syntax:
+.br
 printf \-v var '%s' "$(stprint "${red}Hey${nocolor}: ${untrusted_string}")"
 .br
 \&\.
 .br
-.SH "Raw print:<br>"
-printf '%s' "${var}" </code>
+## Raw print:
+.br
+printf '%s' "${var}"\fR
 .P
 Interpret wanted escapes before passing them:
 .P
@@ -155,16 +166,17 @@ Interpret wanted escapes before passing them:
 .br
 nocolor="$(printf '%b' "\e033[m")"
 .br
-\fR
-.SH "Or Bash/Zsh syntax:<br>"
-red=$"\e033[31m"
+## Or Bash/Zsh syntax:
 .br
-nocolor=$"\e033[m"
+red=$'\e033[31m'
+.br
+nocolor=$'\e033[m'
 .br
 \&\.
 .br
-.SH "Raw assignment:<br>"
-var="$(stprint "${red}Hey${nocolor}: ${untrusted_string}")"
+## Raw assignment:
+.br
+var="$(stprint "${red}Hey${nocolor}: ${untrusted_string}")"\fR
 .SS "EXAMPLE: STPRINT MISUSE"
 \fIWarning\fR: Reinterpreting the escapes from the data returned from \fBstprint\fR is insecure\. A stack of previously uninterpreted escape sequences will be evaluated\.
 .P
@@ -172,9 +184,11 @@ Do \fINOT\fR reinterpret the escape sequences on variable assignment (dangerous 
 .P
 \fBvar="$(stprint "${untrusted_string}")" # OK
 .br
-\fRprintf \-v var "$(stprint "${untrusted_string}")" # DANGER (format is '%b')
+# Or with Bash/Zsh syntax:
 .br
-printf \-v var '%b' "$(stprint "${untrusted_string}")" # DANGER
+printf \-v var "$(stprint "${untrusted_string}")" # DANGER (format is '%b')
+.br
+printf \-v var '%b' "$(stprint "${untrusted_string}")" # DANGER\fR
 .P
 Do \fINOT\fR reinterpret the escape sequences when printing a variable\. One more layer of escapes will be interpreted:
 .P
@@ -189,5 +203,7 @@ echo \-e "${var}" # DANGER
 echo "${var}" # DANGER (may default to use '\-e')
 .br
 echo \-E "${var}" # DANGER (var may have '\-e' prefix)\fR
+.SH "SEE ALSO"
+sanitize\-string(1), sanitize\-echo(1), strip\-markup(1), unicode\-show(1)
 .SH "AUTHOR"
 This man page has been written by Benjamin Grande M\. S\. (ben\.grande\.b@gmail\.com)\.

@@ -19,6 +19,7 @@ _kernel_cmdline_path_list: list[tuple[Path, bool]] = [
     (Path("/proc/cmdline"), False),
     (Path("/proc/1/cmdline"), True),
 ]
+_last_cmdline_path_list: list[tuple[Path, bool]] | None = None
 
 
 def _read_kernel_cmdline(
@@ -47,14 +48,12 @@ def _read_kernel_cmdline(
             pass
     if kernel_cmdline is None:
         return False
-    if is_nul_separated:
-        _kernel_param_list = [
-            x.strip() for x in kernel_cmdline.split("\0") if x != ""
-        ]
-    else:
-        _kernel_param_list = [
-            x.strip() for x in kernel_cmdline.split(" ") if x != ""
-        ]
+    separator: str = "\0" if is_nul_separated else " "
+    _kernel_param_list = [
+        stripped
+        for x in kernel_cmdline.split(separator)
+        if (stripped := x.strip()) != ""
+    ]
     _kernel_cmdline_read = True
     return True
 
@@ -70,6 +69,16 @@ def get_kernel_param(
     False.
     """
 
+    global _last_cmdline_path_list
+    global _kernel_cmdline_read
+
+    if cmdline_path_list != _last_cmdline_path_list:
+        _kernel_cmdline_read = False
+        ## A copy, so that a caller editing its list causes a new read.
+        _last_cmdline_path_list = (
+            None if cmdline_path_list is None else cmdline_path_list.copy()
+        )
+
     if not _kernel_cmdline_read:
         if not _read_kernel_cmdline(cmdline_path_list):
             return False
@@ -80,8 +89,6 @@ def get_kernel_param(
         if kernel_param == param_name:
             out_val = True
         elif kernel_param.startswith(f"{param_name}="):
-            bit_list: list[str] = kernel_param.split("=", maxsplit=1)
-            assert len(bit_list) == 2
-            out_val = bit_list[1]
+            out_val = kernel_param[len(param_name) + 1 :]
 
     return out_val
