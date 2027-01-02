@@ -38,9 +38,14 @@ shopt -s shift_verbose
 
 ## "$1": prompt of sudo. Names the account whose password is needed. That is not
 ## always the calling user: sudoers options rootpw, targetpw, runaspw.
+## Empty with "sudo --prompt=''".
+prompt="${1:-Password: }"
+## yad interprets backslash escapes, also with '--no-markup'. Example: DOMAIN\user
+prompt="${prompt//\\/\\\\}"
+
 yad \
   --title='askpass' \
   --no-markup \
-  --text="Authentication required. ${1}" \
+  --text="Authentication required. ${prompt}" \
   --entry \
   --hide-text
